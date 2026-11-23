@@ -277,7 +277,8 @@ how to plug in a new network.
   | `extr_nonfoc` | `NonFocalExtremity` |
 
 - Three network metrics for adaptive runs are not in `default_metrics()`. `network_metrics()` returns the
-  defaults plus them, appended after the legacy columns:
+  defaults plus them. In the saved frame they are the very last columns, after the parameter columns (the adaptive
+  ones included):
 
   | Column | Metric | Value |
   |--------|--------|-------|

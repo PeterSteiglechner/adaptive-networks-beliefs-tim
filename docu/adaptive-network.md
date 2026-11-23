@@ -156,6 +156,8 @@ defined) analyses of the adaptive network have the data they need.
 | `soc_homophily` | $\sum_k A_{ik}\,\delta_{ik} \,/\, s_i$ (0 or NaN if $s_i = 0$) | Local homophily: the A-weighted mean focal-belief distance to one's neighbours, in [0, 2]. Low values mean the agent mostly listens to like-minded agents. |
 | `soc_max_w` | $\max_k A_{ik}$ | Largest link weight. Mainly a diagnostic for the uncapped budget scaling. |
 
+These three are the very last columns of the saved frame, after the parameter columns (the adaptive ones included).
+
 Existing metrics that read $A$ already handle weights. `Hsoc` divides by $\sum_k |A_{ik}|$ (known issue #1 still
 applies), and the μ term uses the A-weighted mean belief network of the neighbours.
 

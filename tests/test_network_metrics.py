@@ -102,6 +102,18 @@ def test_columns_match_the_snapshots(budget):
         np.testing.assert_allclose(rows.soc_homophily.to_numpy(), expected, equal_nan=True)
 
 
+@pytest.mark.parametrize("detail", [True, False])
+def test_network_columns_are_the_very_last_saved_columns_after_all_parameters(tmp_path, detail):
+    cfg = TestbedConfig(PressureSchedule(2.0, [(4, 6)]), window_len=2, recovery=3, detail=detail)
+    result = Testbed(spec_for(phi=0.4, d=0.3), cfg, metrics=network_metrics()).run(3)
+    static = Testbed(spec_for(ErdosRenyiNetwork), cfg).run(3).to_frame()
+
+    for columns in (list(result.to_frame().columns), list(pd.read_csv(result.save(tmp_path), index_col=0).columns)):
+        assert columns[-3:] == NEW
+        assert columns.index("seed") < columns.index("phi") < columns.index("soc_strength")
+        assert columns[:len(static.columns)] == list(static.columns)  # legacy and parameter columns first
+
+
 def test_static_runs_keep_todays_columns():
     result = Testbed(spec_for(ErdosRenyiNetwork), CONFIG).run(0)
 

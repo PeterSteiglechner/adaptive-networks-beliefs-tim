@@ -357,7 +357,8 @@ def default_metrics() -> list[Metric]:
 
 
 def network_metrics() -> list[Metric]:
-    """`default_metrics()` plus `soc_strength`, `soc_homophily` and `soc_max_w`, appended after the legacy columns.
+    """`default_metrics()` plus `soc_strength`, `soc_homophily` and `soc_max_w`, the very last columns of the saved frame
+    (after the parameter columns).
 
     For adaptive runs: `Testbed(spec, config, metrics=network_metrics())`. They also work on static networks.
     """

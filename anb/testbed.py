@@ -124,6 +124,7 @@ class SimulationResult:
 
     On an `AdaptiveNetwork`, `snapshots` is the adjacency A at every tracked step, a `(n_times, N, N)` float array
     (copies), and `snapshot_times` the `(n_times,)` steps. Both are `None` for static networks and for `phi = 0`.
+    `extra_columns` names the metric columns that are not legacy ones (e.g. `network_metrics()`).
     """
 
     frame: pd.DataFrame
@@ -132,6 +133,7 @@ class SimulationResult:
     detail: bool = False
     snapshots: np.ndarray | None = None
     snapshot_times: np.ndarray | None = None
+    extra_columns: tuple[str, ...] = ()  # non-legacy metric columns, which `to_frame` puts last of all
 
     def output_params(self) -> dict:
         """`params` plus the seed: what the output columns and the legacy filename are built from."""
@@ -140,7 +142,8 @@ class SimulationResult:
     def to_frame(self) -> pd.DataFrame:
         """`frame` plus the parameter columns, as legacy `run_one` writes them.
 
-        Uniform parameters are scalar columns. Per-agent ones are `(N,)` arrays, joined on `id`. `t` and `id`
+        Uniform parameters are scalar columns. Per-agent ones are `(N,)` arrays, joined on `id`. Non-legacy metric
+        columns (`soc_*`) are moved behind the parameter columns, so they are the last. `t` and `id`
         are floats, as in legacy's CSVs (its state array is all float), so old and new frames merge on `id`.
         """
         params = self.output_params()
@@ -151,6 +154,9 @@ class SimulationResult:
             if name == "rewire_until" and value is None:
                 value = -1  # no gate, as `index_folder` and `Baseline` write it; None would read back as NaN
             frame[name] = value if np.ndim(value) == 0 else np.asarray(value)[ids]
+        # Metrics that are not legacy ones (e.g. `network_metrics()`) come last of all: new outputs are only appended.
+        if self.extra_columns:
+            frame = frame[[c for c in frame.columns if c not in self.extra_columns] + list(self.extra_columns)]
         return frame.astype({"t": float, "id": float})
 
     def save(self, directory="simOut", legacy_names: bool = True) -> Path:
@@ -235,7 +241,7 @@ class Testbed:
             frame = self.aggregator.aggregate(frame, responses)
         frame = self._extras_last(frame)
 
-        result = SimulationResult(frame, self.params(), seed, self.config.detail)
+        result = SimulationResult(frame, self.params(), seed, self.config.detail, extra_columns=self._extra_names())
         if adaptive:
             result.snapshots, result.snapshot_times = np.stack(snapshots), np.array(snapshot_times)
         return result
@@ -316,11 +322,14 @@ class Testbed:
         path = self.run(seed).save(out_dir, legacy_names)
         return SavedRun(seed, path, time.perf_counter() - start)
 
-    def _extras_last(self, frame: pd.DataFrame) -> pd.DataFrame:
-        """Move metrics that are not legacy ones (e.g. `network_metrics()`) behind all legacy columns: new outputs are only appended."""
+    def _extra_names(self) -> tuple[str, ...]:
         legacy = {m.name for m in default_metrics()}
-        extras = [m.name for m in self.metrics if m.name not in legacy]
-        return frame[[c for c in frame.columns if c not in extras] + extras] if extras else frame
+        return tuple(m.name for m in self.metrics if m.name not in legacy)
+
+    def _extras_last(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """Move metrics that are not legacy ones (e.g. `network_metrics()`) behind the response dummies; `to_frame` then puts them behind the parameter columns."""
+        extras = self._extra_names()
+        return frame[[c for c in frame.columns if c not in extras] + list(extras)] if extras else frame
 
     def _attach_at_end(self, frame: pd.DataFrame, responses: pd.DataFrame) -> pd.DataFrame:
         """Detail mode: the dummies as 0/1 on the rows at t = T, NaN elsewhere, after the metric columns."""
