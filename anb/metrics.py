@@ -44,6 +44,41 @@ class Degree(Metric):
         return ctx.model.network.degree()
 
 
+class NetworkStrength(Metric):
+    """soc_strength: s_i = Σ_k A_ik, the weighted degree (the total weight on the agent's social input)."""
+
+    name = "soc_strength"
+
+    def compute(self, ctx):
+        return ctx.model.network.adjacency.sum(axis=1)
+
+
+class NetworkHomophily(Metric):
+    """soc_homophily: Σ_k A_ik δ_ik / s_i, the A-weighted mean focal-belief distance to one's neighbours.
+
+    Always the actual focal beliefs (also in null runs). NaN for an agent with s_i = 0, i.e. no links.
+    """
+
+    name = "soc_homophily"
+
+    def compute(self, ctx):
+        x = ctx.model.state.focal_beliefs()
+        adjacency = ctx.model.network.adjacency
+        strength = adjacency.sum(axis=1)
+        distance = np.abs(x[:, None] - x[None, :])
+        total = (adjacency * distance).sum(axis=1)
+        return np.divide(total, strength, out=np.full(len(x), np.nan), where=strength != 0)
+
+
+class NetworkMaxWeight(Metric):
+    """soc_max_w: max_k A_ik, the agent's largest link weight (0 without links)."""
+
+    name = "soc_max_w"
+
+    def compute(self, ctx):
+        return ctx.model.network.adjacency.max(axis=1)
+
+
 class FocalBelief(Metric):
     name = "x_focal"
 
@@ -318,6 +353,14 @@ def default_metrics() -> list[Metric]:
         FocalTriangleBalance(), MeanAbsEdge(), FocalMeanAbsEdge(), WeightedClustering(), FocalBetweenness(),
         ExpectedInfluence(), FocalBelief(), NonFocalExtremity(),
     ]
+
+
+def network_metrics() -> list[Metric]:
+    """`default_metrics()` plus `soc_strength`, `soc_homophily` and `soc_max_w`, appended after the legacy columns.
+
+    For adaptive runs: `Testbed(spec, config, metrics=network_metrics())`. They also work on static networks.
+    """
+    return default_metrics() + [NetworkStrength(), NetworkHomophily(), NetworkMaxWeight()]
 
 
 RESPONSE_COLUMNS = ("persistPos", "nonpersistPos", "compliant", "resilient", "resistant", "latecompliant")

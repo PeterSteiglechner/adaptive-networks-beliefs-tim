@@ -276,6 +276,15 @@ how to plug in a new network.
   | `x_focal` | `FocalBelief` |
   | `extr_nonfoc` | `NonFocalExtremity` |
 
+- Three network metrics for adaptive runs are not in `default_metrics()`. `network_metrics()` returns the
+  defaults plus them, appended after the legacy columns:
+
+  | Column | Metric | Value |
+  |--------|--------|-------|
+  | `soc_strength` | `NetworkStrength` | Σ_k A_ik |
+  | `soc_homophily` | `NetworkHomophily` | Σ_k A_ik δ_ik / s_i on the actual focal beliefs, NaN without links |
+  | `soc_max_w` | `NetworkMaxWeight` | max_k A_ik |
+
 - Related metrics share private module-level helpers (for example one triangle pass for both balance metrics).
   The helpers are outside the class hierarchy.
 - Metrics run in plain Python, only at tracked steps, and are vectorised over agents: the energies use `einsum`
