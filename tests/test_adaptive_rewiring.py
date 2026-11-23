@@ -50,6 +50,52 @@ def test_decaying_link_crossing_w_min_becomes_exactly_zero():
     assert net.adjacency[0, 2] == pytest.approx(0.25)
 
 
+def test_dissimilar_pair_at_zero_stays_exactly_zero_after_selection():
+    # sigma > 0 gives T(1.5) = exp(-10) ~ 4.5e-5 > 0, below w_min: the pair must not become a tiny permanent link.
+    net = make_net(zeros(2), phi=0.5, w_min=0.01, d=0.5, sigma=0.1)
+    net.update(make_state([0.0, 1.5]), 0, np.random.default_rng(0))
+    assert net.adjacency[0, 1] == net.adjacency[1, 0] == 0.0
+
+
+def test_similar_pair_whose_step_is_below_w_min_still_grows_from_zero():
+    # T(delta = d) = 0.5 >= w_min, but phi * T = 0.005 < w_min: user story 9, the link forms and is kept.
+    net = make_net(zeros(2), phi=0.01, w_min=0.01, d=0.5, sigma=0.1)
+    net.update(make_state([0.0, 0.5]), 0, np.random.default_rng(0))
+    assert net.adjacency[0, 1] == net.adjacency[1, 0] == pytest.approx(0.005)
+
+
+def test_growing_link_with_target_below_w_min_is_cut():
+    # A = 0.001 would grow towards T = 0.005 < w_min (0.003), still below w_min: it is cut.
+    a = zeros(2)
+    a[0, 1] = a[1, 0] = 0.001
+    sigma = 0.1
+    delta = 0.5 + sigma * np.log(1 / 0.005 - 1)  # T(delta) = 0.005
+    net = make_net(a, phi=0.5, w_min=0.01, d=0.5, sigma=sigma)
+    net.update(make_state([0.0, delta]), 0, np.random.default_rng(0))
+    assert net.adjacency[0, 1] == net.adjacency[1, 0] == 0.0
+
+
+def test_growing_link_with_target_above_w_min_is_kept_below_w_min():
+    a = zeros(2)
+    a[0, 1] = a[1, 0] = 0.001
+    net = make_net(a, phi=0.01, w_min=0.01, d=0.5, sigma=0.1)  # T = 0.5, A -> 0.001 + 0.01 * 0.499
+    net.update(make_state([0.0, 0.5]), 0, np.random.default_rng(0))
+    assert 0.001 < net.adjacency[0, 1] < 0.01
+
+
+def test_null_cut_off_uses_the_permuted_target():
+    # Beliefs are two clusters 1.5 apart. Under the null the pair distances come from a permutation of them, so
+    # a pair gets T ~ 1 (same side) or T ~ 4.5e-5 (opposite sides) whatever its real distance. The second kind
+    # is cut to exactly 0, the first grows to phi * T = 0.5. Nothing sits in between.
+    n = 8
+    focal = np.array([0.0] * 4 + [1.5] * 4)
+    net = make_net(zeros(n), phi=0.5, w_min=0.01, d=0.5, sigma=0.1, null=True)
+    net.update(make_state(focal), 0, np.random.default_rng(1))
+    positive = net.adjacency[net.adjacency > 0]
+    assert len(positive) > 0
+    assert (positive > 0.4).all()  # no tiny weight survives
+
+
 @pytest.mark.parametrize("seed", range(3))
 def test_hard_step_with_phi_one_gives_exact_zero_one_links(seed):
     n = 10
@@ -183,3 +229,20 @@ def test_focal_belief_is_read_through_each_agents_focal_index():
     net.update(state, 0, np.random.default_rng(0))
     expected = np.array([[0, 1, 0], [1, 0, 0], [0, 0, 0]], dtype=float)
     assert np.array_equal(net.adjacency, expected)
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_default_sampled_run_leaves_no_tiny_links_and_density_does_not_climb_to_one(seed):
+    # Before the cut-off rule, with sigma > 0 every selected pair became a permanent tiny link: density 0.10 -> 0.86.
+    from anb.agents import ANBAgent
+    from anb.model import ModelSpec
+    from anb.testbed import PressureSchedule, Testbed, TestbedConfig
+
+    n = 40
+    spec = ModelSpec(ANBAgent(beta=3.0, eps=1.0, init_w=0.2), AdaptiveNetwork, {"link_prob": 0.1}, n_agents=n)
+    result = Testbed(spec, TestbedConfig(PressureSchedule(2.0, [(101, 150)]))).run(seed)
+    iu = np.triu_indices(n, 1)
+    final = result.snapshots[-1][iu]
+    assert ((final > 0) & (final < 0.01)).sum() == 0
+    density = (result.snapshots[:, iu[0], iu[1]] > 0).mean(axis=1)
+    assert density.max() < 0.7  # measured about 0.5; the old rule gave 0.86

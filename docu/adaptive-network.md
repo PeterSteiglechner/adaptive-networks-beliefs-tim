@@ -79,9 +79,12 @@ $$
    $T$ is a logistic step. Agents closer than $d$ have targets near 1, and agents farther apart have targets near 0.
    σ sets how sharp the step is, and **σ → 0 gives hard bounded confidence** ($T = 1$ if $\delta < d$, else 0).
    This one function covers both the threshold idea and the smooth-weights idea.
-3. **Cut-off:** if a link **decreased** in this update and is now below $w_{min} = 0.01$, set it to exactly 0, so the
-   link is gone. A link that *grew* is never cut, even if it is still below $w_{min}$. Otherwise new links could
-   never form when φ·T < $w_{min}$.
+3. **Cut-off:** after the drift, if the link is below $w_{min} = 0.01$ **and** it decreased in this update **or** its
+   target $T(\delta_{ik})$ is below $w_{min}$, set it to exactly 0, so the link is gone. Only a link heading for
+   $T \ge w_{min}$ may sit below $w_{min}$, so similar pairs can still form a link from 0 when φ·T < $w_{min}$.
+   Why the second clause: with σ > 0, $T > 0$ for every pair, and a growing link was never cut, so every selected pair
+   became a permanent tiny link (sampled discovery drifted from density 0.10 to 0.86 by t = 200, dense discovery
+   reached density 1 at t = 1). Under the null, $T$ is the one from the permuted beliefs, the same the drift used.
 
 Because drift moves A towards $T \in [0,1]$, weights stay in $[0, 1]$ without budget scaling.
 
@@ -126,7 +129,7 @@ All of them are parameters of the new `AdaptiveNetwork(Network)`, passed via `Mo
 | `phi` | φ | 0.05 | [0, 1] | Rewiring rate: the fraction of the gap to the target $T$ closed per pair per step. **φ = 0 gives the static model.** |
 | `d` | $d$ | 0.5 | [0, 2] | Confidence bound: the focal-belief distance at which $T = 0.5$. Small $d$ means only near-identical agents attract each other. $d \ge 2$ means everyone does. |
 | `sigma` | σ | 0.1 | > 0 (σ → 0 allowed as the hard limit) | Sharpness of $T$ around $d$. Small σ gives a hard threshold, large σ a smooth decline with distance. |
-| `w_min` | $w_{min}$ | 0.01 | ≥ 0 | Cut-off: a *decaying* link below this is removed (set to 0). |
+| `w_min` | $w_{min}$ | 0.01 | ≥ 0 | Cut-off: a link below this is removed (set to 0) if it decayed or its target $T$ is below it. Only links heading for $T \ge w_{min}$ may stay below it. |
 | `discovery` | – | `"sampled"` | `"sampled"`, `"dense"` | Which non-neighbours an agent considers each turn. `"sampled"`: K candidates. `"dense"`: all agents. |
 | `K` | $K$ | 2 | int ≥ 0 | Number of candidate new contacts per agent per turn (`"sampled"` only). |
 | `q` | $q$ | 0.5 | [0, 1] | Probability that a candidate is a friend of a friend rather than a random stranger. q = 0: random only, q = 1: triadic only. |
@@ -200,7 +203,7 @@ as CLAUDE.md requires.
 - **Static limit:** φ = 0 is bit-identical to `ErdosRenyiNetwork` with the same seed (deterministic test). The
   rewiring phase must not consume RNG when φ = 0.
 - **Invariants:** $A$ stays symmetric with a zero diagonal and non-negative. Without a budget, $A \in [0, 1]$.
-  Each pair updates at most once per step. Only decaying links are cut. Under the budget, row sums are within
+  Each pair updates at most once per step. A link below `w_min` is cut only if it decayed or its target is below `w_min`. Under the budget, row sums are within
   tolerance of $s^0$.
 - **Limits:** σ → 0 gives hard bounded confidence. `discovery="dense"` considers all pairs. q = 0 and q = 1 draw only
   strangers and only friends-of-friends, respectively.

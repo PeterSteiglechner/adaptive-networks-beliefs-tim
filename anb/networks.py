@@ -166,7 +166,8 @@ def _draw_weighted(weights, rng):
 
 @njit(cache=True)
 def _drift(adjacency, i, k, seen, phi, d, sigma, w_min):
-    """Move the pair (i, k) symmetrically by fraction `phi` towards T(delta); cut a decayed link below `w_min`."""
+    """Move the pair (i, k) symmetrically by fraction `phi` towards T(delta); cut it if it ends below `w_min` and
+    either decreased or has a target below `w_min` (such a link could only ever be a tiny permanent one)."""
     delta = abs(seen[i] - seen[k])
     if sigma == 0.0:
         target = 1.0 if delta < d else 0.0
@@ -174,7 +175,7 @@ def _drift(adjacency, i, k, seen, phi, d, sigma, w_min):
         target = 1.0 / (1.0 + np.exp(min((delta - d) / sigma, 700.0)))
     old = adjacency[i, k]
     new = old + phi * (target - old)
-    if new < old and new < w_min:
+    if new < w_min and (new < old or target < w_min):
         new = 0.0
     adjacency[i, k] = new
     adjacency[k, i] = new
@@ -187,8 +188,9 @@ def _rewire(adjacency, focal, phi, d, sigma, w_min, null, dense, K, q, rng):
     Agents take turns in a fresh random order and see the changes made earlier in the pass. Every pair is updated
     at most once, on the turn of whichever agent comes first. Under `null` the distances come from one random
     permutation of `focal` (drawn after the order). A pair drifts symmetrically by fraction `phi` towards
-    T(delta) = 1 / (1 + exp((delta - d) / sigma)), the hard step for sigma = 0. A link that decreased and is now
-    below `w_min` is set to 0, a growing link is never cut.
+    T(delta) = 1 / (1 + exp((delta - d) / sigma)), the hard step for sigma = 0. A link now below `w_min` is set to
+    0 if it decreased or if its target T is below `w_min`. Only a link heading for T >= `w_min` may grow below
+    `w_min`. Under `null` T is the one from the permuted beliefs, the same the drift used.
 
     `dense`: an agent considers every other agent. Otherwise its current neighbours plus `K` candidates, each a
     friend of a friend with probability `q` (a friend j ~ A[i, j], then k ~ A[j, k]) or else a uniform stranger.
