@@ -159,7 +159,7 @@ applies), and the μ term uses the A-weighted mean belief network of the neighbo
 
 At every tracked time step, the full $A$ (N × N, float) is saved to a `.npz` next to the run's CSV (same stem). It
 holds two arrays: `times` (`(n_times,)`, the tracked steps) and `adjacency` (`(n_times, N, N)`). In detail mode
-that is every step, in ensemble mode the tracked steps. Static runs write no `.npz`. On a `SimulationResult` they
+that is every step, in ensemble mode the tracked steps. Runs on `ErdosRenyiNetwork` write no `.npz`; every `AdaptiveNetwork` run does, including the static limit phi = 0 (which keeps the static filename). On a `SimulationResult` they
 are `snapshots` and `snapshot_times`. It is small at N = 100 and means new questions don't require re-running.
 
 ### 4.3 Population summaries (post-processing from the snapshots)
@@ -171,6 +171,7 @@ They live in `anb/network_summaries.py`. Each takes the loaded `Snapshots` and r
 from anb.network_summaries import load_snapshots, focal_beliefs, summarise
 snaps = load_snapshots("simOut/…seed3_phi0.05_….csv")      # reads the .npz with the same stem
 focal = focal_beliefs(pd.read_csv("simOut/…seed3_phi0.05_….csv"), snaps)   # (n_times, N), from x_focal
+# focal_beliefs needs a detail run (detail=True); on an ensemble CSV it warns and is NaN except at t = 0
 summarise(snaps, focal)    # DataFrame: t, components, density, total_weight, modularity, budget_deviation, assortativity
 ```
 

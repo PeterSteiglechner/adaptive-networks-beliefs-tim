@@ -92,10 +92,10 @@ def test_budget_deviation_is_relative_to_initial_strength_and_ignores_agents_wit
 N = 14
 
 
-def run_and_save(tmp_path, seed=0, **kw):
+def run_and_save(tmp_path, seed=0, detail=True, **kw):
     kwargs = {"link_prob": 0.4, "discovery": "dense", **kw}
     spec = ModelSpec(ANBAgent(beta=3.0, eps=1.0, init_w=0.2), AdaptiveNetwork, kwargs, n_agents=N)
-    cfg = TestbedConfig(PressureSchedule(2.0, [(4, 6)]), window_len=2, recovery=3, detail=True)
+    cfg = TestbedConfig(PressureSchedule(2.0, [(4, 6)]), window_len=2, recovery=3, detail=detail)
     result = Testbed(spec, cfg).run(seed)
     csv = result.save(tmp_path)
     return result, csv
@@ -131,3 +131,26 @@ def test_budget_deviation_is_within_ticket_07_tolerance_for_a_strength_run(tmp_p
     dev = budget_deviation(load_snapshots(csv))
 
     assert dev.max() <= 0.01
+
+
+def test_ensemble_csv_pairs_with_its_npz_and_focal_beliefs_warn_and_are_nan_beyond_t0(tmp_path):
+    result, csv = run_and_save(tmp_path, detail=False, phi=0.3)
+    snaps = load_snapshots(csv)
+    np.testing.assert_array_equal(snaps.times, result.snapshot_times)
+    with pytest.warns(UserWarning, match="detail"):
+        focal = focal_beliefs(pd.read_csv(csv), snaps)
+    assert focal.shape == (len(snaps.times), N)
+    assert not np.isnan(focal[0]).any()
+    assert np.isnan(focal[1:]).all()
+
+
+def test_summarise_passes_the_louvain_seed_through(tmp_path):
+    _, csv = run_and_save(tmp_path, phi=0.3)
+    s = load_snapshots(csv)
+    out = summarise(s, seed=3)
+    np.testing.assert_array_equal(out.modularity.to_numpy(), modularity(s, seed=3))
+
+
+def test_phi_zero_adaptive_run_still_writes_an_npz(tmp_path):
+    _, csv = run_and_save(tmp_path, phi=0.0)
+    assert csv.with_suffix(".npz").exists()

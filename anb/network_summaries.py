@@ -8,6 +8,7 @@ the loaded `Snapshots` (plus the focal beliefs where it needs them) and returns 
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,10 +35,33 @@ def load_snapshots(path) -> Snapshots:
 
 
 def focal_beliefs(frame: pd.DataFrame, snapshots: Snapshots) -> np.ndarray:
-    """Focal belief per agent at each snapshot time, `(n_times, N)`, from the run's CSV frame (`x_focal`)."""
-    rows = frame[frame.t.isin(snapshots.times)]
+    """Focal belief per agent at each snapshot time, `(n_times, N)`, from the run's CSV frame (`x_focal`).
+
+    Needs a detail run, whose CSV has a row per agent for every step. An ensemble CSV keeps only a few raw rows
+    plus window means whose labels can coincide with snapshot steps, so they cannot be told apart from the raw
+    state: there only t = 0 is read, every other time is NaN, and a `UserWarning` says so.
+    """
+    steps = np.sort(frame.t.unique())
+    detailed = len(steps) == int(steps[-1]) + 1 and bool((steps == np.arange(len(steps))).all())
+    times = snapshots.times
+    if detailed:
+        usable = times
+    else:
+        warnings.warn(
+            "focal_beliefs: this CSV is not a detail run, so only t = 0 holds the instantaneous beliefs; "
+            "all other snapshot times are NaN. Run with detail=True to get assortativity over time.",
+            UserWarning,
+            stacklevel=2,
+        )
+        usable = times[times == 0]
+    rows = frame[frame.t.isin(usable)]
     wide = rows.pivot(index="t", columns="id", values="x_focal").sort_index(axis=1)
-    return wide.reindex(snapshots.times).to_numpy()
+    n = snapshots.adjacency.shape[1]
+    out = np.full((len(times), n), np.nan)
+    for k, t in enumerate(times):
+        if t in wide.index:
+            out[k] = wide.loc[t].to_numpy()
+    return out
 
 
 def total_weight(snapshots: Snapshots) -> np.ndarray:
@@ -100,14 +124,18 @@ def budget_deviation(snapshots: Snapshots, s0: np.ndarray | None = None) -> np.n
     return (np.abs(s[:, live] - s0[live]) / s0[live]).max(axis=1)
 
 
-def summarise(snapshots: Snapshots, focal: np.ndarray | None = None, s0: np.ndarray | None = None) -> pd.DataFrame:
-    """All summaries as a frame with one row per snapshot time (`assortativity` only if `focal` is given)."""
+def summarise(
+    snapshots: Snapshots, focal: np.ndarray | None = None, s0: np.ndarray | None = None, seed: int = 0
+) -> pd.DataFrame:
+    """All summaries as a frame with one row per snapshot time (`assortativity` only if `focal` is given).
+
+    `seed` is the Louvain seed passed to `modularity`."""
     cols = {
         "t": snapshots.times,
         "components": components(snapshots),
         "density": density(snapshots),
         "total_weight": total_weight(snapshots),
-        "modularity": modularity(snapshots),
+        "modularity": modularity(snapshots, seed=seed),
         "budget_deviation": budget_deviation(snapshots, s0),
     }
     if focal is not None:
