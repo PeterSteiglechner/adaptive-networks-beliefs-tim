@@ -38,7 +38,7 @@ def focal_beliefs(frame: pd.DataFrame, snapshots: Snapshots) -> np.ndarray:
     """Focal belief per agent at each snapshot time, `(n_times, N)`, from the run's CSV frame (`x_focal`).
 
     A detail run has a raw row per agent for every step. An ensemble CSV keeps raw rows only at the config's
-    snapshot times (t = 0, 1, the step before the pressure, the end of each recovery), plus one mean row per window
+    snapshot times (t = 0, the step before the pressure, the end of each recovery), plus one mean row per window
     labelled with the window's midpoint. A raw row is trusted when no mean row can be mistaken for it: the labels
     are fractional (an even `window_len`: 95.5, 145.5, ...), so every integer time is raw if present. With integer
     labels (an odd `window_len`) the raw rows cannot be told from the means, and only t = 0 is read. Every other

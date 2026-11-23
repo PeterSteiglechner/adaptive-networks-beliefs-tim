@@ -112,7 +112,7 @@ parameter settings of `ANBAgent` (Q23).
 
 ### `anb/networks.py`
 
-**`Network`** (ABC): the social network, static in this version.
+**`Network`** (ABC): the social network. `ErdosRenyiNetwork` keeps it fixed; `AdaptiveNetwork` rewires through `Network.update` (ADR-003).
 - `adjacency: ndarray (N, N)`, 0/1 or weighted
 - `neighbours(i) -> ndarray[int]` (concrete default, built from `adjacency`)
 - `degree() -> ndarray (N,)` (concrete default)
