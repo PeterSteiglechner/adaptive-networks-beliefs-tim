@@ -1,5 +1,6 @@
 """Social networks as `(N, N)` adjacency matrices (0/1 or weighted)."""
 
+import warnings
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
@@ -122,7 +123,8 @@ def _sinkhorn_to_strength(adjacency, s0, iterations=20, tol=1e-3):
 
     Agents with strength 0 are skipped (factor 1), as are agents whose `s0` is 0 (they have no budget to hold,
     and scaling them to 0 would keep them isolated for good). No weight cap, so A stays symmetric with a zero
-    diagonal and weights may exceed 1. Stops early once every scalable agent is within `tol` (relative).
+    diagonal and weights may exceed 1. Stops early once every scalable agent is within `tol` (relative). If the budget is still
+    more than 1% off after `iterations` steps (unreachable on the current support), it emits a RuntimeWarning.
     """
     scalable = s0 > 0
     for _ in range(iterations):
@@ -133,6 +135,15 @@ def _sinkhorn_to_strength(adjacency, s0, iterations=20, tol=1e-3):
         factor = np.ones_like(s)
         factor[active] = np.sqrt(s0[active] / s[active])
         adjacency *= np.outer(factor, factor)  # one product per entry, so A stays exactly symmetric
+    s = adjacency.sum(axis=1)
+    active = scalable & (s > 0)
+    worst = np.max(np.abs(s[active] - s0[active]) / s0[active]) if active.any() else 0.0
+    if worst > 0.01:
+        warnings.warn(
+            f"strength budget not met after {iterations} scaling steps (worst row sum {worst:.1%} off s0); "
+            "the current support cannot hold it (e.g. a dyad with different s0)",
+            RuntimeWarning, stacklevel=2,
+        )
 
 
 @njit(cache=True)

@@ -128,3 +128,29 @@ def test_null_matches_target_distribution_and_decouples_from_actual_distance():
     hom_corr = np.corrcoef(out[False], actual_delta)[0, 1]
     assert hom_corr < -0.8
     assert abs(np.mean(corrs)) < 0.03
+
+
+def test_budget_skips_an_agent_whose_strength_dropped_to_zero():
+    # Path 0-1-2; agent 2 is far from 1, so its only link decays below w_min and its strength hits 0 although s0 = 1.
+    # Without the skip, sqrt(s0 / 0) = inf and inf * 0 would turn rows into NaN.
+    a = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+    net = AdaptiveNetwork(a, 0.5, phi=1.0, d=0.5, sigma=0.0, w_min=0.01, discovery="sampled", K=0, budget="strength")
+    net.s0 = np.array([1.0, 1.0, 1.0])  # the surviving dyad 0-1 can hold s0 = 1 each
+    net.update(make_state([0.0, 0.0, 3.0]), 0, np.random.default_rng(0))
+    assert not np.isnan(net.adjacency).any()
+    assert net.adjacency[2].sum() == 0
+    np.testing.assert_allclose(net.adjacency[:2, :2], [[0, 1], [1, 0]])  # 0 and 1 are rescaled back to s0 = 1
+
+
+def test_budget_warns_when_it_cannot_be_met_on_the_current_support():
+    # A dyad with different s0 can never satisfy both row sums.
+    a = np.array([[0.0, 1.0], [1.0, 0.0]])
+    net = AdaptiveNetwork(a, 0.5, phi=1.0, d=0.5, sigma=0.0, discovery="dense", budget="strength")
+    net.s0 = np.array([1.0, 2.0])
+    with pytest.warns(RuntimeWarning, match="budget"):
+        net.update(make_state([0.0, 0.0]), 0, np.random.default_rng(0))
+
+
+def test_budget_does_not_warn_when_it_is_met(recwarn):
+    run(0, phi=0.3, d=0.3, sigma=0.1, budget="strength")
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning) and "budget" in str(w.message)]
