@@ -117,6 +117,15 @@ The `mu = 0` case is already covered by recipe 2.
 `fname` in `run_one` yourself, e.g. `fname += f"_M{M:.2f}"`, or rename the files afterwards. The
 suffix goes right after `seed{seed}` and before `.csv`.
 
+### Adaptive-network runs (`anb` package only)
+
+`anb`'s `AdaptiveNetwork` runs get a suffix after all the others (after `_lambda…`, before `_detailed`):
+`_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` (`budget="strength"`) and `_null` (`null=True`), and
+`_wmin{.3f}`, `_dense`, `_rewire{int}` only when `w_min`, `discovery`, `rewire_until` differ from their defaults.
+With φ = 0 or a static network the name is the baseline's. The frozen `analyse_*.py` scripts never ask for these
+files; `anb.analysis` indexes them (`docu/analysis-package.md`). Pass the adaptive parameters explicitly
+in `network_kwargs`: an `AdaptiveNetwork` with none of them given has the same name as a static run.
+
 ## With the `anb` package
 
 The package runs the same simulations configured from Python (see the quick start in [README.md](README.md)).

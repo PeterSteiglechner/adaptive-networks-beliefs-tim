@@ -42,7 +42,10 @@ The [reference](#reference) at the end lists every function's signature.
 
 - `link_prob, init_w, beta, rho, eps, mu, fixedBNat100, s, seed`;
 - `lam, n_events, M, N, tau`;
-- `detailed`.
+- `detailed`;
+- in a folder with adaptive-network runs only: `phi, d, sigma, K, q, budget, null, w_min, discovery,
+  rewire_until`, appended after `path`. They are cell dimensions like the others. Runs without the adaptive
+  suffixes (static networks, or φ = 0) have `phi = 0`, the defaults and `rewire_until = -1` (no gate).
 
 When a suffix is absent, the default applies: M = 10, N = 100, τ = 1, λ = 0, one event. Files the parser
 doesn't recognise are left out, with one warning.
@@ -68,6 +71,14 @@ M, N and τ. The time structure is fixed: T = 200, pressure at t = 101–150, wi
 
 The package writes the `_M{M:.2f}`, `_N{N:.2f}` and `_tau{tau:.2f}` suffixes only when the value differs from
 10 / 100 / 1. They go right after `seed…`. Baseline names are unchanged.
+
+Adaptive-network runs (φ > 0) add `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}` after all the other suffixes (after
+`_lambda…`, before `_detailed`), then `_budget` for `budget="strength"` and `_null` for `null=True`. `w_min`,
+`discovery` and `rewire_until` add `_wmin{.3f}`, `_dense` and `_rewire{int}` only when they differ from their
+defaults (0.01, `"sampled"`, none). With φ = 0, or a static network, no suffix is written. `Baseline` has the same
+fields (`phi=0.0` by default, which selects the static runs), so `runs(index, Baseline(phi=0.05, budget="strength"))`
+finds one adaptive cell, and every existing figure takes its `base` to compare per φ without new code. For a
+static base only `phi = 0` is matched.
 
 ## Applicability and warnings
 
@@ -304,9 +315,20 @@ class Baseline:  # frozen dataclass; PAPER = Baseline()
     M: int = 10
     N: int = 100
     tau: int = 1
+    phi: float = 0.0
+    d: float = 0.5
+    sigma: float = 0.1
+    K: int = 2
+    q: float = 0.5
+    budget: str = "none"
+    null: bool = False
+    w_min: float = 0.01
+    discovery: str = "sampled"
+    rewire_until: int = -1
     def config(self, name) -> Baseline: ...  # with the BN fields of CONFIGS[name]
     def rounded(self) -> dict: ...  # the fields as file names write them
-    def suffix(self, ignore=()) -> str: ...  # the name suffix: tokens of the fields that differ from PAPER
+    def suffix(self, ignore=()) -> str: ...  # the name suffix: tokens of the fields that differ from PAPER, then the adaptive suffix
+    def adaptive_suffix(self) -> str: ...  # the adaptive-network suffix; "" for phi = 0
 
 class Cell:  # frozen dataclass: one structural requirement of a figure
     label: str

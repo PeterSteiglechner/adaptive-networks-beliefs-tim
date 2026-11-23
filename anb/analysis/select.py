@@ -7,6 +7,8 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 import pandas as pd
 
+from anb.io import adaptive_suffix
+
 
 class FigureNotApplicable(UserWarning):
     """A figure or table can't be made: runs it structurally needs are missing. The function returns `None`."""
@@ -43,7 +45,9 @@ CONFIGS = {
 }
 
 # Decimals each field has in legacy file names. Fields not listed (bools, ints) are compared exactly.
-_DECIMALS = {"link_prob": 2, "beta": 2, "rho": 2, "init_w": 2, "eps": 2, "mu": 3, "lam": 4}
+_DECIMALS = {"link_prob": 2, "beta": 2, "rho": 2, "init_w": 2, "eps": 2, "mu": 3, "lam": 4,
+             "phi": 2, "d": 2, "sigma": 2, "q": 2, "w_min": 3}
+ADAPTIVE_FIELDS = ("phi", "d", "sigma", "K", "q", "budget", "null", "w_min", "discovery", "rewire_until")
 _TOLERANCE = 1e-9
 
 
@@ -67,6 +71,18 @@ class Baseline:
     M: int = 10
     N: int = 100
     tau: int = 1
+    # The adaptive network (`anb.io.ADAPTIVE_DEFAULTS`). The default `phi = 0` selects static runs; the others
+    # only matter for `phi > 0`. `rewire_until = -1` is no gate.
+    phi: float = 0.0
+    d: float = 0.5
+    sigma: float = 0.1
+    K: int = 2
+    q: float = 0.5
+    budget: str = "none"
+    null: bool = False
+    w_min: float = 0.01
+    discovery: str = "sampled"
+    rewire_until: int = -1
 
     def config(self, name: str) -> "Baseline":
         """This base with the BN fields of one of the paper's four `CONFIGS`."""
@@ -85,7 +101,14 @@ class Baseline:
         """
         ignore = set(ignore)
         own, paper = self.rounded(), PAPER.rounded()
-        return "".join(_token(k, own[k]) for k in own if k not in ignore and not _same(own[k], paper[k]))
+        tokens = "".join(_token(k, own[k]) for k in own
+                         if k not in ignore and k not in ADAPTIVE_FIELDS and not _same(own[k], paper[k]))
+        return tokens + self.adaptive_suffix()
+
+    def adaptive_suffix(self) -> str:
+        """The adaptive-network name suffix of this base (`anb.io.adaptive_suffix`), `""` for static runs (`phi = 0`)."""
+        return adaptive_suffix({k: getattr(self, k) for k in ADAPTIVE_FIELDS} | {
+            "rewire_until": None if self.rewire_until < 0 else self.rewire_until})
 
 
 PAPER = Baseline()
@@ -120,6 +143,18 @@ def runs(index: pd.DataFrame, base: Baseline, *, s=None, detailed: bool | None =
     """
     mask = np.ones(len(index), dtype=bool)
     for name, value in base.rounded().items():
+        if name in ADAPTIVE_FIELDS:
+            if name not in index.columns:  # a folder of static runs only: every run has phi = 0
+                mask &= base.phi == 0
+                continue
+            if name != "phi" and base.phi == 0:
+                continue  # a static base: only `phi = 0` matters, the other adaptive columns hold defaults
+            if name in ("budget", "discovery"):
+                mask &= (index[name] == value).to_numpy(bool)
+                continue
+            if name == "null":
+                mask &= (index[name].to_numpy(bool) == bool(value))
+                continue
         mask &= np.isclose(index[name].to_numpy(float), float(value), rtol=0, atol=_TOLERANCE)
     if s is not None:
         mask &= np.isclose(index.s.to_numpy(float), float(s), rtol=0, atol=_TOLERANCE)

@@ -11,6 +11,11 @@ LEGACY_PARAM_COLUMNS = ("link_prob", "init_w", "beta", "rho", "eps", "mu", "fixe
 # Parameters legacy encodes only in the filename. They become columns only when they are per-agent.
 FILENAME_ONLY_PARAMS = ("lam", "n_events", "M", "N", "tau")
 
+# The `AdaptiveNetwork` parameters (`network_kwargs`) with its defaults, in the order they are appended as columns.
+# A run is adaptive when any of them is in the parameters and `phi` (default 0.05) is not 0; only then are they named.
+ADAPTIVE_DEFAULTS = dict(phi=0.05, d=0.5, sigma=0.1, K=2, q=0.5, budget="none", null=False, w_min=0.01,
+                         discovery="sampled", rewire_until=None)
+
 # Beliefs, agents and memory length of the paper's setup. `legacy_filename` writes `_M`/`_N`/`_tau` only for others.
 SIZE_DEFAULTS = {"M": 10, "N": 100, "tau": 1}
 
@@ -19,20 +24,46 @@ LEGACY_LEARNING_UNTIL = 101
 
 
 def parameter_columns(params: dict) -> list[str]:
-    """The output columns for `params`: the legacy ones in legacy order, then any others in `params` order.
+    """The output columns for `params`: the legacy ones in legacy order, then any others in `params` order, then the
+    adaptive-network parameters (`ADAPTIVE_DEFAULTS`) in that order.
 
     A scalar `lam`, `n_events`, `M`, `N` or `tau` gets no column (legacy writes them only into the filename).
     """
     extra = [
         k for k in params
-        if k not in LEGACY_PARAM_COLUMNS and not (k in FILENAME_ONLY_PARAMS and np.ndim(params[k]) == 0)
+        if k not in LEGACY_PARAM_COLUMNS and k not in ADAPTIVE_DEFAULTS
+        and not (k in FILENAME_ONLY_PARAMS and np.ndim(params[k]) == 0)
     ]
-    return [k for k in LEGACY_PARAM_COLUMNS if k in params] + extra
+    return [k for k in LEGACY_PARAM_COLUMNS if k in params] + extra + [k for k in ADAPTIVE_DEFAULTS if k in params]
 
 
 def _unformatted(v) -> str:
     """`v` as legacy's unformatted f-string writes it. Legacy passes ints, so an integral float (4.0) is written 4."""
     return str(int(v)) if float(v).is_integer() else str(v)
+
+
+def adaptive_suffix(params: dict) -> str:
+    """The name suffix of the adaptive-network parameters in `params`, `""` when there are none or `phi` is 0.
+
+    `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` for `budget="strength"`, `_null` for `null=True`,
+    and `_wmin{.3f}`, `_dense`, `_rewire{int}` only for a non-default `w_min`, `discovery`, `rewire_until`.
+    Missing parameters take the `AdaptiveNetwork` defaults.
+    """
+    if not any(k in params for k in ADAPTIVE_DEFAULTS):
+        return ""
+    per_agent = [k for k in ADAPTIVE_DEFAULTS if k in params and np.ndim(params[k]) != 0]
+    if per_agent:
+        raise ValueError(f"legacy filenames need uniform parameters; per-agent: {', '.join(per_agent)}")
+    a = {k: params.get(k, default) for k, default in ADAPTIVE_DEFAULTS.items()}
+    if a["phi"] == 0:
+        return ""
+    out = f"_phi{a['phi']:.2f}_d{a['d']:.2f}_sig{a['sigma']:.2f}_K{int(a['K'])}_q{a['q']:.2f}"
+    out += "_budget" if a["budget"] == "strength" else ""
+    out += "_null" if a["null"] else ""
+    out += f"_wmin{a['w_min']:.3f}" if a["w_min"] != ADAPTIVE_DEFAULTS["w_min"] else ""
+    out += "_dense" if a["discovery"] == "dense" else ""
+    out += f"_rewire{int(a['rewire_until'])}" if a["rewire_until"] is not None else ""
+    return out
 
 
 def legacy_filename(params: dict, detail: bool) -> str:
@@ -46,11 +77,15 @@ def legacy_filename(params: dict, detail: bool) -> str:
     `_detailed` before `.csv`; that suffix is not part of this name, as in `run_one`'s return value. Legacy's
     `simOut_old_model/` prefix is left off too, so `SimulationResult.save` picks the folder (`simOut/` by default).
 
+    An adaptive network's parameters (`ADAPTIVE_DEFAULTS`) add `adaptive_suffix` after `_lambda…` (before
+    `_detailed`); with `phi = 0` they add nothing, so the name is the static run's.
+
     Raises `ValueError` for parameters legacy can't name: a missing key (any network but Erdős–Rényi), an
     extra one (`learning_until` ≠ 101, a `fixed` mask, other network kwargs) or a per-agent value.
     """
     known = (*LEGACY_PARAM_COLUMNS, *FILENAME_ONLY_PARAMS)
-    params = {**SIZE_DEFAULTS, **params}
+    adaptive = adaptive_suffix(params)
+    params = {**SIZE_DEFAULTS, **{k: v for k, v in params.items() if k not in ADAPTIVE_DEFAULTS}}
     missing = [k for k in known if k not in params]
     extra = [k for k in params if k not in known]
     if missing or extra:
@@ -81,14 +116,16 @@ def legacy_filename(params: dict, detail: bool) -> str:
         name += "_2events"
     if params["lam"] > 0:
         name += f"_lambda{params['lam']:.4f}"
-    return name
+    return name + adaptive
 
 
 _FILENAME = re.compile(
     r"sim_link_prob(?P<link_prob>[\d.]+)_init_w(?P<init_w>[\d.]+)_beta(?P<beta>[\d.]+)_rho(?P<rho>[\d.]+)"
     r"_eps(?P<eps>[\d.]+)_mu(?P<mu>[\d.]+)(?P<fixed>_fixedBNat100)?_ext_strength(?P<ext_strength>[\d.]+)"
     r"_seed(?P<seed>\d+)(?:_M(?P<M>[\d.]+))?(?:_N(?P<N>[\d.]+))?(?:_tau(?P<tau>[\d.]+))?"
-    r"(?P<events>_2events)?(?:_lambda(?P<lam>[\d.]+))?(?:_detailed)?")
+    r"(?P<events>_2events)?(?:_lambda(?P<lam>[\d.]+))?"
+    r"(?:_phi(?P<phi>[\d.]+)_d(?P<d>[\d.]+)_sig(?P<sigma>[\d.]+)_K(?P<K>\d+)_q(?P<q>[\d.]+)(?P<budget>_budget)?"
+    r"(?P<null>_null)?(?:_wmin(?P<w_min>[\d.]+))?(?P<dense>_dense)?(?:_rewire(?P<rewire_until>\d+))?)?(?:_detailed)?")
 
 
 def _stem(name) -> str:
@@ -99,7 +136,8 @@ def parse_filename(name) -> tuple[dict, int]:
     """Inverse of `legacy_filename`: a file name or path (with or without `.csv`) → (cell parameters, seed).
 
     The cell holds every parameter except the seed, as `legacy_filename` takes them, with `M`, `N` and `tau` at
-    `SIZE_DEFAULTS` when their suffix is absent. Values are as rounded in the name (`rho = 0.33`). Detailed names
+    `SIZE_DEFAULTS` when their suffix is absent. An adaptive name (`adaptive_suffix`) adds all of `ADAPTIVE_DEFAULTS`
+    (absent optional suffixes at their defaults); a name without it has none of those keys. Values are as rounded in the name (`rho = 0.33`). Detailed names
     (in `detailed/`, ending in `_detailed`) parse too; `is_detailed` tells them apart. Raises `ValueError` for any
     other name.
     """
@@ -117,6 +155,12 @@ def parse_filename(name) -> tuple[dict, int]:
     if sizes:
         raise ValueError(f"not a legacy simulation file name ({', '.join(sizes)} must be whole): {name}")
     cell.update({k: int(cell[k]) for k in SIZE_DEFAULTS})
+    if g["phi"] is not None:
+        w_min = ADAPTIVE_DEFAULTS["w_min"] if g["w_min"] is None else float(g["w_min"])
+        cell.update(phi=float(g["phi"]), d=float(g["d"]), sigma=float(g["sigma"]), K=int(g["K"]), q=float(g["q"]),
+                    budget="strength" if g["budget"] else "none", null=g["null"] is not None, w_min=w_min,
+                    discovery="dense" if g["dense"] else "sampled",
+                    rewire_until=None if g["rewire_until"] is None else int(g["rewire_until"]))
     return cell, int(g["seed"])
 
 
