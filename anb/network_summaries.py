@@ -1,0 +1,115 @@
+"""Population summaries of the adaptive network's evolution, computed from a saved snapshot file.
+
+These are post-processing functions, not metrics: nothing here runs during a simulation. A run saved by
+`SimulationResult.save` leaves `<stem>.csv` and `<stem>.npz`; `load_snapshots` reads the latter and
+`focal_beliefs` reads the focal belief of every agent at the snapshot times from the former. Each summary takes
+the loaded `Snapshots` (plus the focal beliefs where it needs them) and returns one value per snapshot time.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import networkx as nx
+import numpy as np
+import pandas as pd
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
+
+
+@dataclass(frozen=True)
+class Snapshots:
+    """A loaded `.npz`: `times` is `(n_times,)`, `adjacency` the stacked `(n_times, N, N)` weight matrices."""
+
+    times: np.ndarray
+    adjacency: np.ndarray
+
+
+def load_snapshots(path) -> Snapshots:
+    """Load the adjacency snapshots of a run from its `.npz`, or from the run's CSV path (same stem)."""
+    path = Path(path).with_suffix(".npz")
+    with np.load(path) as f:
+        return Snapshots(f["times"], f["adjacency"])
+
+
+def focal_beliefs(frame: pd.DataFrame, snapshots: Snapshots) -> np.ndarray:
+    """Focal belief per agent at each snapshot time, `(n_times, N)`, from the run's CSV frame (`x_focal`)."""
+    rows = frame[frame.t.isin(snapshots.times)]
+    wide = rows.pivot(index="t", columns="id", values="x_focal").sort_index(axis=1)
+    return wide.reindex(snapshots.times).to_numpy()
+
+
+def total_weight(snapshots: Snapshots) -> np.ndarray:
+    """Sum of link weights over pairs, $\\sum_{i<k} A_{ik}$."""
+    return snapshots.adjacency.sum(axis=(1, 2)) / 2
+
+
+def density(snapshots: Snapshots) -> np.ndarray:
+    """Fraction of the N(N-1)/2 possible pairs that carry a link (weight > 0)."""
+    n = snapshots.adjacency.shape[1]
+    return (snapshots.adjacency > 0).sum(axis=(1, 2)) / (n * (n - 1))
+
+
+def components(snapshots: Snapshots) -> np.ndarray:
+    """Number of connected components (links are weight > 0). Isolated agents count as components of their own."""
+    return np.array([connected_components(csr_matrix(a > 0), directed=False)[0] for a in snapshots.adjacency])
+
+
+def assortativity(snapshots: Snapshots, focal: np.ndarray) -> np.ndarray:
+    """Weighted correlation of the focal belief across links (Newman's r; > 0 means like links to like).
+
+    NaN where there are no links or the focal belief has no variance across link ends.
+    """
+    out = np.full(len(snapshots.adjacency), np.nan)
+    for k, (a, x) in enumerate(zip(snapshots.adjacency, np.asarray(focal, dtype=float))):
+        total = a.sum()
+        if total <= 0:
+            continue
+        mean = (a.sum(axis=1) @ x) / total
+        dx = x - mean
+        var = (a.sum(axis=1) @ dx**2) / total
+        if var > 0:
+            out[k] = (dx @ a @ dx) / total / var
+    return out
+
+
+def modularity(snapshots: Snapshots, seed: int = 0) -> np.ndarray:
+    """Weighted modularity of the Louvain partition (deterministic given `seed`). NaN where there are no links."""
+    out = np.full(len(snapshots.adjacency), np.nan)
+    for k, a in enumerate(snapshots.adjacency):
+        if a.sum() <= 0:
+            continue
+        g = nx.from_numpy_array(a)
+        parts = nx.community.louvain_communities(g, weight="weight", seed=seed)
+        out[k] = nx.community.modularity(g, parts, weight="weight")
+    return out
+
+
+def budget_deviation(snapshots: Snapshots, s0: np.ndarray | None = None) -> np.ndarray:
+    """max_i |s_i - s0_i| / s0_i over agents with a budget (s0_i > 0).
+
+    `s0` is each agent's initial strength; by default the row sums of the first snapshot (recorded at t = 0,
+    before any rewiring). Returns 0 if no agent has a budget.
+    """
+    s = snapshots.adjacency.sum(axis=2)
+    s0 = s[0] if s0 is None else np.asarray(s0, dtype=float)
+    live = s0 > 0
+    if not live.any():
+        return np.zeros(len(s))
+    return (np.abs(s[:, live] - s0[live]) / s0[live]).max(axis=1)
+
+
+def summarise(snapshots: Snapshots, focal: np.ndarray | None = None, s0: np.ndarray | None = None) -> pd.DataFrame:
+    """All summaries as a frame with one row per snapshot time (`assortativity` only if `focal` is given)."""
+    cols = {
+        "t": snapshots.times,
+        "components": components(snapshots),
+        "density": density(snapshots),
+        "total_weight": total_weight(snapshots),
+        "modularity": modularity(snapshots),
+        "budget_deviation": budget_deviation(snapshots, s0),
+    }
+    if focal is not None:
+        cols["assortativity"] = assortativity(snapshots, focal)
+    return pd.DataFrame(cols)
