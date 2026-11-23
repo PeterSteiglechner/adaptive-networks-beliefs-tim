@@ -157,6 +157,7 @@ class SimulationResult:
         """Write `to_frame()` as CSV under `directory` and return the path.
 
         An adaptive run also writes `<stem>.npz` beside it, holding `times` and the stacked `adjacency` snapshots.
+        It is written before the CSV, so an existing CSV means the run is complete (what `skip_existing` relies on).
 
         With `legacy_names`, the name is legacy `run_one`'s (`sim_…`, under `detailed/` and ending in `_detailed` in
         detail mode), so `save("simOut")` from the repo root writes where the `analyse_*.py` scripts look. Legacy
@@ -165,9 +166,11 @@ class SimulationResult:
         """
         path = output_path(self.params, self.seed, self.detail, directory, legacy_names)
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.to_frame().to_csv(path)
+        # The CSV goes last: `save_ensemble(skip_existing=True)` takes its existence as "this seed is complete", so a
+        # crash between the two writes must not leave a CSV without its snapshots.
         if self.snapshots is not None:
             np.savez_compressed(path.with_suffix(".npz"), times=self.snapshot_times, adjacency=self.snapshots)
+        self.to_frame().to_csv(path)
         return path
 
 

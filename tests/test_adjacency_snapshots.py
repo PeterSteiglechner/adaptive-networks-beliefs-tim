@@ -124,3 +124,38 @@ def test_ensemble_mode_save_writes_one_npz_per_seed(tmp_path):
     assert len(list(tmp_path.rglob("*.npz"))) == 3
     with np.load(npzs[0]) as data:
         assert list(data["times"]) == config(detail=False).track_times()
+
+
+@pytest.mark.parametrize("discovery", ["dense", "sampled"])
+def test_snapshot_invariants_and_save_hold_for_both_discovery_modes(tmp_path, discovery):
+    result = run(seed=2, phi=0.5, d=0.3, discovery=discovery)
+    snaps = result.snapshots
+
+    assert snaps.shape == (10, N, N)
+    assert np.array_equal(snaps, snaps.transpose(0, 2, 1))
+    assert (snaps.diagonal(axis1=1, axis2=2) == 0).all()
+    assert snaps.min() >= 0 and snaps.max() <= 1
+    assert not np.array_equal(snaps[0], snaps[-1])
+    csv = result.save(tmp_path)
+    with np.load(csv.with_suffix(".npz")) as data:
+        assert np.array_equal(data["adjacency"], snaps)
+
+
+def test_default_discovery_ensemble_save_writes_npz(tmp_path):
+    spec = ModelSpec(ANBAgent(beta=3.0, eps=1.0, init_w=0.2), AdaptiveNetwork, {"link_prob": 0.4, "phi": 0.5}, n_agents=N)
+    paths = Testbed(spec, config(detail=False)).save_ensemble([0, 1], tmp_path)
+
+    assert all(p.with_suffix(".npz").exists() for p in paths)
+
+
+def test_failed_npz_write_leaves_no_csv_so_resume_reruns_the_seed(tmp_path, monkeypatch):
+    result = run(phi=0.3)
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(np, "savez_compressed", boom)
+    with pytest.raises(OSError):
+        result.save(tmp_path)
+
+    assert list(tmp_path.rglob("*.csv")) == []
