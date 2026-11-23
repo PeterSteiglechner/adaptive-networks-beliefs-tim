@@ -113,6 +113,26 @@ class AdaptiveNetwork(Network):
             self.adjacency, state.focal_beliefs(), self.phi, self.d, self.sigma, self.w_min, self.null,
             self.discovery == "dense", self.K, self.q, rng,
         )
+        if self.budget == "strength":
+            _sinkhorn_to_strength(self.adjacency, self.s0)
+
+
+def _sinkhorn_to_strength(adjacency, s0, iterations=20, tol=1e-3):
+    """Symmetric Sinkhorn scaling A <- D A D, D = diag(sqrt(s0 / s)), in place, until row sums are near `s0`.
+
+    Agents with strength 0 are skipped (factor 1), as are agents whose `s0` is 0 (they have no budget to hold,
+    and scaling them to 0 would keep them isolated for good). No weight cap, so A stays symmetric with a zero
+    diagonal and weights may exceed 1. Stops early once every scalable agent is within `tol` (relative).
+    """
+    scalable = s0 > 0
+    for _ in range(iterations):
+        s = adjacency.sum(axis=1)
+        active = scalable & (s > 0)
+        if not active.any() or np.all(np.abs(s[active] - s0[active]) <= tol * s0[active]):
+            return
+        factor = np.ones_like(s)
+        factor[active] = np.sqrt(s0[active] / s[active])
+        adjacency *= np.outer(factor, factor)  # one product per entry, so A stays exactly symmetric
 
 
 @njit(cache=True)
