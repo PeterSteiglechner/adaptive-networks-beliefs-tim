@@ -172,7 +172,7 @@ def test_an_adaptive_runs_frame_gains_the_parameters_as_appended_columns_and_sta
 
     frame, base = adapt.to_frame(), static.to_frame()
     assert list(frame.columns)[:len(base.columns)] == list(base.columns)
-    assert list(frame.columns)[len(base.columns):] == ["phi", "d", "budget", "null"]
+    assert list(frame.columns)[len(base.columns):] == list(ADAPTIVE_DEFAULTS)
     assert (frame.d == 0.4).all() and (frame.budget == "strength").all() and frame.null.all()
     assert not set(ADAPTIVE_DEFAULTS) & set(base.columns)
 
@@ -181,3 +181,39 @@ def test_saving_an_adaptive_run_with_phi_zero_uses_todays_name(tmp_path):
     static, adapt = adaptive_run(phi=0.0, d=0.4)
 
     assert adapt.save(tmp_path / "a").name == static.save(tmp_path / "s").name
+
+
+def test_a_default_built_adaptive_network_is_named_and_columned_as_adaptive(tmp_path):
+    from anb.agents import ANBAgent
+    from anb.model import ModelSpec
+    from anb.networks import AdaptiveNetwork
+
+    params = ModelSpec(ANBAgent(beta=3.0), AdaptiveNetwork, {"link_prob": 0.1}).params()
+    assert {k: params[k] for k in ADAPTIVE_DEFAULTS} == ADAPTIVE_DEFAULTS
+    assert legacy_filename({**BASE, **params}, False).endswith("_phi0.05_d0.50_sig0.10_K2_q0.50")
+
+
+def test_saving_an_adaptive_run_with_phi_above_zero_names_it_and_the_index_reads_it_back(tmp_path):
+    static, adapt = adaptive_run(phi=0.1, d=0.4, budget="strength", discovery="dense")
+    adapt.save(tmp_path)
+    static.save(tmp_path)
+
+    index = index_folder(tmp_path)
+    assert sorted(index.phi) == [0.0, 0.1]
+    row = index[index.phi == 0.1].iloc[0]
+    assert (row.d, row.budget, row.rewire_until) == (0.4, "strength", -1)
+    assert "_phi0.10_d0.40_sig0.10_K2_q0.50_budget_dense" in adapt.save(tmp_path / "x").name
+    frame = pd.read_csv(adapt.save(tmp_path / "y"))
+    assert (frame.rewire_until == -1).all() and frame.phi.eq(0.1).all()
+
+
+def test_a_phi_too_small_to_name_is_rejected_not_named_as_static():
+    with pytest.raises(ValueError, match="phi"):
+        legacy_filename(adaptive(phi=0.004), False)
+
+
+def test_w_min_name_round_trips_when_it_rounds_to_the_default():
+    p = adaptive(w_min=0.0104)
+    name = legacy_filename(p, False)
+    cell, seed = parse_filename(name)
+    assert legacy_filename({**cell, "seed": seed}, False) == name

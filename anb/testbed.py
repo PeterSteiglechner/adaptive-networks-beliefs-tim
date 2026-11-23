@@ -141,6 +141,8 @@ class SimulationResult:
         ids = frame.id.to_numpy()
         for name in parameter_columns(params):
             value = params[name]
+            if name == "rewire_until" and value is None:
+                value = -1  # no gate, as `index_folder` and `Baseline` write it; None would read back as NaN
             frame[name] = value if np.ndim(value) == 0 else np.asarray(value)[ids]
         return frame.astype({"t": float, "id": float})
 

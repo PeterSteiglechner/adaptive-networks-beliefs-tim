@@ -46,7 +46,8 @@ def adaptive_suffix(params: dict) -> str:
     """The name suffix of the adaptive-network parameters in `params`, `""` when there are none or `phi` is 0.
 
     `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` for `budget="strength"`, `_null` for `null=True`,
-    and `_wmin{.3f}`, `_dense`, `_rewire{int}` only for a non-default `w_min`, `discovery`, `rewire_until`.
+    and `_wmin{.3f}`, `_dense`, `_rewire{int}` only for a non-default `w_min` (compared as rounded to 3 places, so the
+    name round-trips), `discovery`, `rewire_until`. `0 < phi < 0.005` has no distinct name and raises `ValueError`.
     Missing parameters take the `AdaptiveNetwork` defaults.
     """
     if not any(k in params for k in ADAPTIVE_DEFAULTS):
@@ -57,10 +58,12 @@ def adaptive_suffix(params: dict) -> str:
     a = {k: params.get(k, default) for k, default in ADAPTIVE_DEFAULTS.items()}
     if a["phi"] == 0:
         return ""
+    if round(a["phi"], 2) == 0:
+        raise ValueError(f"phi={a['phi']} would be named _phi0.00, the name of a static run; use phi=0 or >= 0.005")
     out = f"_phi{a['phi']:.2f}_d{a['d']:.2f}_sig{a['sigma']:.2f}_K{int(a['K'])}_q{a['q']:.2f}"
     out += "_budget" if a["budget"] == "strength" else ""
     out += "_null" if a["null"] else ""
-    out += f"_wmin{a['w_min']:.3f}" if a["w_min"] != ADAPTIVE_DEFAULTS["w_min"] else ""
+    out += f"_wmin{a['w_min']:.3f}" if round(a["w_min"], 3) != ADAPTIVE_DEFAULTS["w_min"] else ""
     out += "_dense" if a["discovery"] == "dense" else ""
     out += f"_rewire{int(a['rewire_until'])}" if a["rewire_until"] is not None else ""
     return out

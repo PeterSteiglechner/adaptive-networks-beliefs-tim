@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .agents import PER_AGENT_PARAMS, Agent, AgentState
-from .io import LEGACY_LEARNING_UNTIL
-from .networks import Network
+from .io import ADAPTIVE_DEFAULTS, LEGACY_LEARNING_UNTIL
+from .networks import AdaptiveNetwork, Network
 
 
 class ANBModel:
@@ -55,6 +55,8 @@ class ModelSpec:
         (beliefs, agents, memory length) go only into the legacy filename, as `parameter_columns` leaves them out.
         """
         out = dict(self.network_kwargs)
+        if issubclass(self.network_cls, AdaptiveNetwork):  # defaults too, so a default-built network is named adaptive
+            out = {**{k: v for k, v in ADAPTIVE_DEFAULTS.items()}, **out}
         for name in PER_AGENT_PARAMS:
             value = getattr(self.agent, name)
             out[name] = value if np.ndim(value) == 0 else np.asarray(value)
