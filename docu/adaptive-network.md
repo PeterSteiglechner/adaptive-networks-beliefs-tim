@@ -117,7 +117,8 @@ actual belief.
 ### 2.6 Static limit
 
 With **φ = 0**, the rewiring phase is skipped entirely and **draws no random numbers**. A run is then bit-identical
-to the static model with the same seed. A deterministic test checks this.
+to the static model with the same seed. A deterministic test checks this. The saved output is the static run's too:
+same CSV bytes, no adaptive parameter columns, no `.npz` and no snapshots (§4.2).
 
 ## 3. New parameters
 
@@ -162,7 +163,7 @@ applies), and the μ term uses the A-weighted mean belief network of the neighbo
 
 At every tracked time step, the full $A$ (N × N, float) is saved to a `.npz` next to the run's CSV (same stem). It
 holds two arrays: `times` (`(n_times,)`, the tracked steps) and `adjacency` (`(n_times, N, N)`). In detail mode
-that is every step, in ensemble mode the tracked steps. Runs on `ErdosRenyiNetwork` write no `.npz`; every `AdaptiveNetwork` run does, including the static limit phi = 0 (which keeps the static filename). On a `SimulationResult` they
+that is every step, in ensemble mode the tracked steps. Runs on `ErdosRenyiNetwork` write no `.npz`; every `AdaptiveNetwork` run with φ > 0 does. The static limit φ = 0 saves exactly like `ErdosRenyiNetwork` (static filename and columns, no `.npz`). On a `SimulationResult` they
 are `snapshots` and `snapshot_times`. It is small at N = 100 and means new questions don't require re-running.
 
 ### 4.3 Population summaries (post-processing from the snapshots)

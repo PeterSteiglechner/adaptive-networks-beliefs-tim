@@ -70,10 +70,10 @@ def test_snapshots_stop_changing_after_rewire_until():
         assert np.array_equal(snaps[times.index(t)], snaps[times.index(4)])
 
 
-def test_phi_zero_snapshots_are_constant():
-    snaps = run(phi=0.0).snapshots
+def test_phi_zero_records_no_snapshots():
+    result = run(phi=0.0)
 
-    assert (snaps == snaps[0]).all()
+    assert result.snapshots is None and result.snapshot_times is None
 
 
 def test_same_seed_identical_and_different_seeds_differ():

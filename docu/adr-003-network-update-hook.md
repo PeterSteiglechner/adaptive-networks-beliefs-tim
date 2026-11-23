@@ -20,7 +20,8 @@ The adaptive network ([adaptive-network.md](adaptive-network.md)) rewires the so
 3. `Agent` and `Network` stay decoupled. The network reads the agent state (focal beliefs) and never writes it. The
    agent never sees the hook.
 4. With φ = 0, or at `t >= rewire_until`, `AdaptiveNetwork.update` returns before drawing any random number, so a
-   φ = 0 run is bit-identical to an `ErdosRenyiNetwork` run with the same seed.
+   φ = 0 run is bit-identical to an `ErdosRenyiNetwork` run with the same seed. Its saved output is identical too (no
+   adaptive columns, no snapshots, no `.npz`).
 
 ## Consequences
 

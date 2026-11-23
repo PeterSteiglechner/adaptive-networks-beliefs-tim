@@ -151,6 +151,6 @@ def test_summarise_passes_the_louvain_seed_through(tmp_path):
     np.testing.assert_array_equal(out.modularity.to_numpy(), modularity(s, seed=3))
 
 
-def test_phi_zero_adaptive_run_still_writes_an_npz(tmp_path):
+def test_phi_zero_adaptive_run_writes_no_npz(tmp_path):
     _, csv = run_and_save(tmp_path, phi=0.0)
-    assert csv.with_suffix(".npz").exists()
+    assert csv.exists() and not csv.with_suffix(".npz").exists()

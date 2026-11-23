@@ -55,8 +55,11 @@ class ModelSpec:
         (beliefs, agents, memory length) go only into the legacy filename, as `parameter_columns` leaves them out.
         """
         out = dict(self.network_kwargs)
-        if issubclass(self.network_cls, AdaptiveNetwork):  # defaults too, so a default-built network is named adaptive
-            out = {**{k: v for k, v in ADAPTIVE_DEFAULTS.items()}, **out}
+        if issubclass(self.network_cls, AdaptiveNetwork):
+            if out.get("phi", ADAPTIVE_DEFAULTS["phi"]) == 0:  # the static limit is the static model, in the output too
+                out = {k: v for k, v in out.items() if k not in ADAPTIVE_DEFAULTS}
+            else:  # defaults too, so a default-built network is named adaptive
+                out = {**ADAPTIVE_DEFAULTS, **out}
         for name in PER_AGENT_PARAMS:
             value = getattr(self.agent, name)
             out[name] = value if np.ndim(value) == 0 else np.asarray(value)

@@ -123,7 +123,7 @@ class SimulationResult:
     """One run: the finished frame, the parameters (spec and schedule), the seed and the output mode.
 
     On an `AdaptiveNetwork`, `snapshots` is the adjacency A at every tracked step, a `(n_times, N, N)` float array
-    (copies), and `snapshot_times` the `(n_times,)` steps. Both are `None` for static networks.
+    (copies), and `snapshot_times` the `(n_times,)` steps. Both are `None` for static networks and for `phi = 0`.
     """
 
     frame: pd.DataFrame
@@ -156,7 +156,7 @@ class SimulationResult:
     def save(self, directory="simOut", legacy_names: bool = True) -> Path:
         """Write `to_frame()` as CSV under `directory` and return the path.
 
-        An adaptive run also writes `<stem>.npz` beside it, holding `times` and the stacked `adjacency` snapshots.
+        An adaptive run also writes `<stem>.npz` beside it, holding `times` and the stacked `adjacency` snapshots (an `AdaptiveNetwork` with `phi = 0` saves exactly like a static run, without one).
         It is written before the CSV, so an existing CSV means the run is complete (what `skip_existing` relies on).
 
         With `legacy_names`, the name is legacy `run_one`'s (`sim_…`, under `detailed/` and ending in `_detailed` in
@@ -211,7 +211,7 @@ class Testbed:
         recorder = MetricsRecorder(self.metrics)
         tracked = set(self.config.track_times())
 
-        adaptive = isinstance(model.network, AdaptiveNetwork)
+        adaptive = isinstance(model.network, AdaptiveNetwork) and model.network.phi != 0  # phi = 0 is the static model
         snapshots, snapshot_times = [], []
 
         def record(t, ext):

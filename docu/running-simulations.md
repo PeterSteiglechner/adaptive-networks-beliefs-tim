@@ -122,9 +122,10 @@ suffix goes right after `seed{seed}` and before `.csv`.
 `anb`'s `AdaptiveNetwork` runs get a suffix after all the others (after `_lambda…`, before `_detailed`):
 `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` (`budget="strength"`) and `_null` (`null=True`), and
 `_wmin{.3f}`, `_dense`, `_rewire{int}` only when `w_min`, `discovery`, `rewire_until` differ from their defaults.
-With φ = 0 or a static network the name is the baseline's. The frozen `analyse_*.py` scripts never ask for these
-files; `anb.analysis` indexes them (`docu/analysis-package.md`). `ModelSpec.params()` fills in the `AdaptiveNetwork`
-defaults (φ = 0.05, …), so an `AdaptiveNetwork` built without kwargs is named and columned as adaptive. `w_min` is
+With φ = 0 or a static network the name is the baseline's, and so is the output: no adaptive columns and no `.npz`. The frozen `analyse_*.py` scripts never ask for these
+files; `anb.analysis` indexes them (`docu/analysis-package.md`). For φ > 0 `ModelSpec.params()` fills in the `AdaptiveNetwork`
+defaults (φ = 0.05, …), so an `AdaptiveNetwork` built without kwargs is named and columned as adaptive. With φ = 0 it
+adds none, and the run writes no `.npz`. `w_min` is
 compared rounded to 3 places, and `0 < φ < 0.005` raises `ValueError` (it would be named `_phi0.00`, a static run).
 `rewire_until=None` is written as `-1` in the `rewire_until` column.
 

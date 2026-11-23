@@ -168,7 +168,7 @@ def adaptive_run(**network_kwargs):
 
 
 def test_an_adaptive_runs_frame_gains_the_parameters_as_appended_columns_and_static_frames_do_not(tmp_path):
-    static, adapt = adaptive_run(phi=0.0, d=0.4, budget="strength", null=True)
+    static, adapt = adaptive_run(phi=0.1, d=0.4, budget="strength", null=True)
 
     frame, base = adapt.to_frame(), static.to_frame()
     assert list(frame.columns)[:len(base.columns)] == list(base.columns)
