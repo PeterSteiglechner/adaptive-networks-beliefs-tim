@@ -37,9 +37,12 @@ def load_snapshots(path) -> Snapshots:
 def focal_beliefs(frame: pd.DataFrame, snapshots: Snapshots) -> np.ndarray:
     """Focal belief per agent at each snapshot time, `(n_times, N)`, from the run's CSV frame (`x_focal`).
 
-    Needs a detail run, whose CSV has a row per agent for every step. An ensemble CSV keeps only a few raw rows
-    plus window means whose labels can coincide with snapshot steps, so they cannot be told apart from the raw
-    state: there only t = 0 is read, every other time is NaN, and a `UserWarning` says so.
+    A detail run has a raw row per agent for every step. An ensemble CSV keeps raw rows only at the config's
+    snapshot times (t = 0, 1, the step before the pressure, the end of each recovery), plus one mean row per window
+    labelled with the window's midpoint. A raw row is trusted when no mean row can be mistaken for it: the labels
+    are fractional (an even `window_len`: 95.5, 145.5, ...), so every integer time is raw if present. With integer
+    labels (an odd `window_len`) the raw rows cannot be told from the means, and only t = 0 is read. Every other
+    snapshot time is NaN, and a `UserWarning` says so.
     """
     steps = np.sort(frame.t.unique())
     detailed = len(steps) == int(steps[-1]) + 1 and bool((steps == np.arange(len(steps))).all())
@@ -47,13 +50,17 @@ def focal_beliefs(frame: pd.DataFrame, snapshots: Snapshots) -> np.ndarray:
     if detailed:
         usable = times
     else:
-        warnings.warn(
-            "focal_beliefs: this CSV is not a detail run, so only t = 0 holds the instantaneous beliefs; "
-            "all other snapshot times are NaN. Run with detail=True to get assortativity over time.",
-            UserWarning,
-            stacklevel=2,
-        )
-        usable = times[times == 0]
+        fractional_labels = bool((steps != np.round(steps)).any())
+        usable = times if fractional_labels else times[times == 0]
+        missing = [t for t in times if t not in usable or t not in steps]
+        if missing:
+            warnings.warn(
+                f"focal_beliefs: this CSV is not a detail run, so the instantaneous beliefs are only there at "
+                f"the config's snapshot times; {len(missing)} of {len(times)} snapshot times are NaN. Run with "
+                "detail=True to get assortativity at every step.",
+                UserWarning,
+                stacklevel=2,
+            )
     rows = frame[frame.t.isin(usable)]
     wide = rows.pivot(index="t", columns="id", values="x_focal").sort_index(axis=1)
     n = snapshots.adjacency.shape[1]

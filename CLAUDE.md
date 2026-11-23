@@ -75,15 +75,19 @@ output keeps only the tracked steps plus averaged rows at t = 95.5/145.5/195.5. 
 
 **The `anb/` package (implemented).** `docu/spec-anb-package.md`, `docu/adr-002-testbed-architecture.md` and
 `docu/class-design.md` specify the refactor into `anb/` (`agents.py`, `networks.py`, `model.py`, `metrics.py`,
-`testbed.py`, `io.py`) plus `notebooks/demo.ipynb`. The sweep is one Numba kernel per time step
-(`docu/adr-001-numba-over-gpu.md`), and so is `FocalBetweenness` (a Brandes helper). The validation against
+`testbed.py`, `io.py`, `network_summaries.py`) plus `notebooks/demo.ipynb`. The sweep is one Numba kernel per time
+step (`docu/adr-001-numba-over-gpu.md`), `AdaptiveNetwork.update` is a second one (`docu/adr-003-network-update-hook.md`,
+design in `docu/adaptive-network.md`), and so is `FocalBetweenness` (a Brandes helper). The validation against
 legacy and the benchmark are in `docu/validation.md`. That file also lists the deliberate differences from
 legacy, which still need supervisor sign-off before new runs go into results. These decisions are binding when
 you change the package:
 - `ANBmodel.py` stays **frozen** as the reference model. Don't modify it to add features.
 - `AgentState` dataclass holds arrays (edge weights as symmetric `(N, M, M)`). `Agent` ABC holds the rule and
   parameters. Per-agent params may be scalar or `(N,)`. One `Agent.sweep(...)` call per time step is the
-  dynamics' Numba boundary. Metrics stay plain Python, except `FocalBetweenness`'s private `@njit` helper.
+  belief dynamics' Numba boundary, followed by `Network.update(state, t, rng)` (a no-op for static networks; the
+  network never writes `state`). `AdaptiveNetwork` with φ > 0 also saves adjacency snapshots to a `.npz`
+  (φ = 0 saves exactly like `ErdosRenyiNetwork`), and `network_metrics()` adds the `soc_*` columns. Metrics stay
+  plain Python, except `FocalBetweenness`'s private `@njit` helper.
 - No global RNG: one `np.random.default_rng(seed)` per run, passed explicitly everywhere.
 - Output must be a drop-in replacement (same columns as legacy, plus a `legacy_filename` helper) so the
   analysis scripts keep working.

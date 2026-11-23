@@ -133,13 +133,52 @@ def test_budget_deviation_is_within_ticket_07_tolerance_for_a_strength_run(tmp_p
     assert dev.max() <= 0.01
 
 
-def test_ensemble_csv_pairs_with_its_npz_and_focal_beliefs_warn_and_are_nan_beyond_t0(tmp_path):
+def test_ensemble_csv_pairs_with_its_npz_and_focal_beliefs_warn_and_are_nan_where_there_is_no_raw_row(tmp_path):
     result, csv = run_and_save(tmp_path, detail=False, phi=0.3)
     snaps = load_snapshots(csv)
     np.testing.assert_array_equal(snaps.times, result.snapshot_times)
     with pytest.warns(UserWarning, match="detail"):
         focal = focal_beliefs(pd.read_csv(csv), snaps)
     assert focal.shape == (len(snaps.times), N)
+    raw = np.isin(snaps.times, [0, 3, 9])  # the config's snapshot rows; the other tracked steps are window steps
+    assert not np.isnan(focal[raw]).any()
+    assert np.isnan(focal[~raw]).all()
+
+
+def test_ensemble_run_reads_raw_rows_at_config_snapshot_times_and_assortativity_matches_the_detail_run(tmp_path):
+    # window_len = 2 labels the window means 2.5, 5.5, 8.5, so the integer times 0, 3, 9 (the config's raw
+    # snapshot rows) are unambiguous. The other tracked steps (1, 2, 5, 6, 8) have no raw row: NaN.
+    detail, detail_csv = run_and_save(tmp_path / "detail", phi=0.3)
+    ens, ens_csv = run_and_save(tmp_path / "ens", detail=False, phi=0.3)
+    d_snaps, e_snaps = load_snapshots(detail_csv), load_snapshots(ens_csv)
+    d_focal = focal_beliefs(pd.read_csv(detail_csv), d_snaps)
+    with pytest.warns(UserWarning, match="detail"):
+        e_focal = focal_beliefs(pd.read_csv(ens_csv), e_snaps)
+
+    raw = [t for t in e_snaps.times if t in (0, 3, 9)]
+    assert raw == [0, 3, 9]
+    for k, t in enumerate(e_snaps.times):
+        if t in raw:
+            np.testing.assert_array_equal(e_focal[k], d_focal[list(d_snaps.times).index(t)])
+        else:
+            assert np.isnan(e_focal[k]).all()
+    e_assort = assortativity(e_snaps, e_focal)
+    d_assort = assortativity(d_snaps, d_focal)
+    for k, t in enumerate(e_snaps.times):
+        if t in raw:
+            assert e_assort[k] == pytest.approx(d_assort[list(d_snaps.times).index(t)], nan_ok=True)
+        else:
+            assert np.isnan(e_assort[k])
+
+
+def test_ensemble_run_with_integer_window_labels_trusts_only_t0(tmp_path):
+    # An odd window_len gives integer mean labels (the `before` window 1..3 is labelled 2), which look like raw rows.
+    spec = ModelSpec(ANBAgent(beta=3.0, eps=1.0, init_w=0.2), AdaptiveNetwork, {"link_prob": 0.4, "phi": 0.3}, n_agents=N)
+    cfg = TestbedConfig(PressureSchedule(2.0, [(4, 6)]), window_len=3, recovery=3, detail=False)
+    csv = Testbed(spec, cfg).run(0).save(tmp_path)
+    snaps = load_snapshots(csv)
+    with pytest.warns(UserWarning, match="detail"):
+        focal = focal_beliefs(pd.read_csv(csv), snaps)
     assert not np.isnan(focal[0]).any()
     assert np.isnan(focal[1:]).all()
 

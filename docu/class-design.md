@@ -231,7 +231,6 @@ classDiagram
             <<planned>>
         }
         class AdaptiveNetwork {
-            <<planned>>
             +update(state, t, rng)
         }
     }
@@ -313,8 +312,9 @@ pass. The helpers are not part of the class hierarchy.
 
 | Class | Responsibility |
 |-------|----------------|
-| `Network` | The static social network as an adjacency matrix (Q6). Provides `neighbours(i)` and `degree()` from the adjacency, so subclasses only implement `build` |
+| `Network` | The social network as an adjacency matrix (Q6). Provides `neighbours(i)` and `degree()` from the adjacency, and a per-step `update(state, t, rng)` hook that does nothing by default, so static subclasses only implement `build` |
 | `ErdosRenyiNetwork` | Draws a G(N, p) graph from the injected `rng`. Reproduces the legacy topology statistically, not edge for edge (Q7) |
+| `AdaptiveNetwork` | ER start, then `update` drifts link weights towards a focal-belief similarity target in a second Numba kernel per step ([ADR-003](adr-003-network-update-hook.md), [adaptive-network.md](adaptive-network.md)). With φ > 0 the testbed also records adjacency snapshots (`.npz`); `network_metrics()` and `anb/network_summaries.py` read them |
 
 ### `anb/model.py`
 
@@ -372,6 +372,8 @@ sequenceDiagram
         TB->>M: step(t, config.schedule.strength_at(t), rng)
         M->>A: sweep(state, adjacency, t, ext, rng, rho)
         Note over A: shuffle agents, then per agent:<br/>beliefs, then edges (Numba)
+        M->>M: network.update(state, t, rng)
+        Note over M: no-op for static networks, rewiring kernel for AdaptiveNetwork (Numba)
         opt t in config.track_times()
             TB->>R: record(StepContext(model, t, ext))
         end

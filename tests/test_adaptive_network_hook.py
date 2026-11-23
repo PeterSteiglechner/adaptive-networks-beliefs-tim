@@ -54,11 +54,18 @@ def test_defaults_are_the_documented_ones():
 
 @pytest.mark.parametrize(
     "bad",
-    [{"phi": -0.1}, {"phi": 1.1}, {"sigma": -1.0}, {"discovery": "all"}, {"budget": "x"}, {"K": -1}],
+    [{"phi": -0.1}, {"phi": 1.1}, {"sigma": -1.0}, {"discovery": "all"}, {"budget": "x"}, {"K": -1},
+     {"d": -0.1}, {"rewire_until": -1}, {"rewire_until": -5}, {"rewire_until": 50.5}],
 )
 def test_invalid_values_raise_at_build(bad):
     with pytest.raises(ValueError):
         AdaptiveNetwork.build(N, np.random.default_rng(0), link_prob=0.3, **bad)
+
+
+@pytest.mark.parametrize("kwargs", [{"d": 0.0}, {"rewire_until": 0}, {"rewire_until": 101}, {"rewire_until": 50.0}])
+def test_boundary_values_are_accepted(kwargs):
+    net = AdaptiveNetwork.build(N, np.random.default_rng(0), link_prob=0.3, **kwargs)
+    assert net.rewire_until is None or isinstance(net.rewire_until, int)
 
 
 def test_sigma_zero_is_accepted():

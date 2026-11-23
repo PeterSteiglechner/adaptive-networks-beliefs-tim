@@ -136,7 +136,7 @@ All of them are parameters of the new `AdaptiveNetwork(Network)`, passed via `Mo
 | `q` | $q$ | 0.5 | [0, 1] | Probability that a candidate is a friend of a friend rather than a random stranger. q = 0: random only, q = 1: triadic only. |
 | `budget` | – | `"none"` | `"none"`, `"strength"` | `"strength"` holds each agent's total link weight at its initial value (symmetric Sinkhorn). `"none"` lets it change, so agents can escape. |
 | `null` | – | `False` | bool | Permutation null: targets from shuffled focal beliefs. |
-| `rewire_until` | – | `None` | int or `None` | Rewiring runs only while $t <$ `rewire_until`. `None` means the whole run. Mirrors `learning_until`. Example: 101 freezes the network before the pressure. |
+| `rewire_until` | – | `None` | int ≥ 0 or `None` | Rewiring runs only while $t <$ `rewire_until`. `None` means the whole run. Mirrors `learning_until`. Example: 101 freezes the network before the pressure. |
 
 **First sweep** (starting values, to check against a few detailed runs before committing): φ ∈ {0, 0.01, 0.05,
 0.2} × d ∈ {0.25, 0.5, 1.0} × budget ∈ {none, strength} × null ∈ {False, True}, on the paper's base configuration.
@@ -153,7 +153,7 @@ defined) analyses of the adaptive network have the data they need.
 |--------|---------|---------|
 | `n_nbs` (existing) | $\#\{k : A_{ik} > 0\}$ | Number of links. Already exists, and with continuous weights it counts nonzero links. |
 | `soc_strength` | $s_i = \sum_k A_{ik}$ | Weighted degree: the total weight on agent $i$'s social input. Under `budget="strength"` it should stay ≈ $s^0_i$, and under `"none"` its fall to 0 marks an agent escaping. |
-| `soc_homophily` | $\sum_k A_{ik}\,\delta_{ik} \,/\, s_i$ (0 or NaN if $s_i = 0$) | Local homophily: the A-weighted mean focal-belief distance to one's neighbours, in [0, 2]. Low values mean the agent mostly listens to like-minded agents. |
+| `soc_homophily` | $\sum_k A_{ik}\,\delta_{ik} \,/\, s_i$ (NaN if $s_i = 0$) | Local homophily: the A-weighted mean focal-belief distance to one's neighbours, in [0, 2]. Low values mean the agent mostly listens to like-minded agents. |
 | `soc_max_w` | $\max_k A_{ik}$ | Largest link weight. Mainly a diagnostic for the uncapped budget scaling. |
 
 These three are the very last columns of the saved frame, after the parameter columns (the adaptive ones included).
@@ -177,7 +177,8 @@ They live in `anb/network_summaries.py`. Each takes the loaded `Snapshots` and r
 from anb.network_summaries import load_snapshots, focal_beliefs, summarise
 snaps = load_snapshots("simOut/…seed3_phi0.05_….csv")      # reads the .npz with the same stem
 focal = focal_beliefs(pd.read_csv("simOut/…seed3_phi0.05_….csv"), snaps)   # (n_times, N), from x_focal
-# focal_beliefs needs a detail run (detail=True); on an ensemble CSV it warns and is NaN except at t = 0
+# detail run: every step. Ensemble CSV: only the config's snapshot times (t = 0, 3, 9 in a small config), NaN elsewhere,
+# with a warning (with an odd window_len the window-mean labels are integers too, and only t = 0 is read)
 summarise(snaps, focal)    # DataFrame: t, components, density, total_weight, modularity, budget_deviation, assortativity
 ```
 

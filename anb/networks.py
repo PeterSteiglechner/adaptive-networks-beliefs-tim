@@ -91,6 +91,10 @@ class AdaptiveNetwork(Network):
             raise ValueError(f"discovery must be one of {self.DISCOVERY}, got {discovery!r}")
         if budget not in self.BUDGET:
             raise ValueError(f"budget must be one of {self.BUDGET}, got {budget!r}")
+        if d < 0:
+            raise ValueError(f"d must be >= 0, got {d}")
+        if rewire_until is not None and (rewire_until < 0 or int(rewire_until) != rewire_until):
+            raise ValueError(f"rewire_until must be None or an integer >= 0, got {rewire_until}")
         if K < 0 or int(K) != K:
             raise ValueError(f"K must be an integer >= 0, got {K}")
         if not 0 <= q <= 1:
@@ -98,7 +102,8 @@ class AdaptiveNetwork(Network):
         self.link_prob = link_prob
         self.phi, self.d, self.sigma, self.w_min = phi, d, sigma, w_min
         self.discovery, self.K, self.q = discovery, int(K), q
-        self.budget, self.null, self.rewire_until = budget, bool(null), rewire_until
+        self.budget, self.null = budget, bool(null)
+        self.rewire_until = None if rewire_until is None else int(rewire_until)
         self.s0 = adjacency.sum(axis=1)
 
     @classmethod

@@ -44,7 +44,8 @@ model. The package separates:
 The hot path, one random-sequential sweep over all agents per time step, is one Numba `@njit` kernel on the CPU.
 It keeps the paper's dynamics exactly: shuffled agent order, beliefs resampled one at a time, and each agent
 seeing neighbours already updated in that step. The time loop stays in Python (T calls per run), so metrics
-and the schedule stay out of Numba. Parallelism across runs stays with `joblib`. There is no GPU.
+and the schedule stay out of Numba. Parallelism across runs stays with `joblib`. There is no GPU. (Adaptive
+networks add a second kernel per step for the rewiring, see [ADR-003](adr-003-network-update-hook.md).)
 
 The researcher drives everything from a `ModelSpec` (what to simulate) and a `TestbedConfig` (how to run the
 experiment). One `np.random.default_rng(seed)` is created per run and passed explicitly everywhere. The output
@@ -217,7 +218,8 @@ how to plug in a new network.
   - concrete `param_arrays(n_agents) -> dict[str, ndarray]` broadcasts every per-agent parameter to `(N,)` for
     the kernel
   - abstract `sweep(state, adjacency, t, ext, rng, rho) -> None` does one whole random-sequential step and mutates
-    `state` in place. This is the **only** Numba boundary: one call per time step. There are no per-agent
+    `state` in place. This is the only Numba boundary of the belief dynamics: one call per time step (the network's `update` has its own,
+    ADR-003). There are no per-agent
     Python methods.
 - **`ANBAgent(Agent)`**: the paper's rule. `sweep` delegates to one `@njit(cache=True)` kernel that takes plain
   arrays and a `np.random.Generator`. The kernel's semantics, per time step:
@@ -238,7 +240,9 @@ how to plug in a new network.
   `adjacency`, abstract classmethod `build(n_agents, rng, **kwargs)`.
 - **`ErdosRenyiNetwork`**: G(N, p) with `link_prob`, drawn from the injected `rng`. It matches the legacy
   topology statistically, not edge for edge.
-- The network is static in this version. Adaptive networks are a later subclass.
+- `update(state, t, rng)` is a per-step hook, called after the sweep. The base class does nothing, so
+  `ErdosRenyiNetwork` is static. `AdaptiveNetwork` (design: [adaptive-network.md](adaptive-network.md)) rewires in
+  a second Numba kernel and never writes `state`.
 
 ### `model` module
 
@@ -397,8 +401,7 @@ those names into the legacy module's namespace without editing the file.
 ## Out of Scope
 
 - Any change to `ANBmodel.py` or the `analyse_*.py` scripts. Their known issues (#3, #4, #6, #11, #12) stay open.
-- Adaptive networks and rewiring rules (`AdaptiveNetwork`), including the decision whether rewiring runs between
-  sweeps or inside the kernel. That needs its own ADR.
+- (Done since: `AdaptiveNetwork`, with rewiring between sweeps in its own kernel, see ADR-003.)
 - `TwoClusterNetwork`, `CentralFocalAgent`, `BeliefObservingAgent`, `RampSchedule`, and how influencers' fixed
   beliefs are initialised. The interfaces allow them; implementing them is later work.
 - GPU backends, synchronous updating, and batching runs across a tensor (ADR-001 options B and C).
