@@ -154,3 +154,38 @@ def test_null_weights_do_not_follow_actual_distance():
         net.update(make_state(focal), 0, np.random.default_rng(seed))
         corr.append(np.corrcoef(net.adjacency[iu], delta[iu])[0, 1])
     assert abs(np.mean(corr)) < 0.1
+
+
+def test_integer_and_bool_adjacency_are_converted_to_float():
+    for dtype in (np.int64, bool):
+        a = (np.ones((3, 3)) - np.eye(3)).astype(dtype)
+        net = AdaptiveNetwork(a, 0.5, phi=0.5, discovery="dense", d=0.5, sigma=0.0)
+        assert net.adjacency.dtype == np.float64
+        net.update(make_state([-1.0, 0.0, 1.0]), 0, np.random.default_rng(0))
+        # pair (0, 2) is far apart: target 0, so the link decays to 0.5, not truncated to 0 or left at True
+        assert net.adjacency[0, 2] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("sigma", [0.3, 0.5])
+def test_smooth_target_is_logistic_in_distance_over_sigma(sigma):
+    d, phi = 0.4, 1.0
+    focal = np.array([0.0, 0.0 + d, 0.0 + d + sigma, 1.0])
+    net = make_net(zeros(4), phi=phi, d=d, sigma=sigma)
+    net.update(make_state(focal), 0, np.random.default_rng(0))
+    delta = np.abs(focal[:, None] - focal[None, :])
+    expected = 1.0 / (1.0 + np.exp((delta - d) / sigma))
+    np.fill_diagonal(expected, 0.0)
+    assert net.adjacency == pytest.approx(expected)
+    assert net.adjacency[0, 1] == pytest.approx(0.5)  # delta == d
+    assert net.adjacency[0, 2] == pytest.approx(1 / (1 + np.exp(1.0)))  # delta - d == sigma
+
+
+def test_focal_belief_is_read_through_each_agents_focal_index():
+    # Agent 0 and 1 have focal belief index 1 (values 0 and 0.05), agent 2 has index 0 (value 1).
+    # beliefs[:, 0] is equal for everyone, so reading column 0 would link all pairs.
+    beliefs = np.array([[0.9, 0.0], [0.9, 0.05], [1.0, -1.0]])
+    state = AgentState(beliefs, np.zeros((3, 2, 2)), np.zeros((3, 1, 2)), np.array([1, 1, 0]))
+    net = make_net(zeros(3), phi=1.0, d=0.5, sigma=0.0)
+    net.update(state, 0, np.random.default_rng(0))
+    expected = np.array([[0, 1, 0], [1, 0, 0], [0, 0, 0]], dtype=float)
+    assert np.array_equal(net.adjacency, expected)

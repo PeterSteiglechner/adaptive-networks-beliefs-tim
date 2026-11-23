@@ -78,6 +78,7 @@ class AdaptiveNetwork(Network):
         null: bool = False,
         rewire_until: int | None = None,
     ):
+        adjacency = np.asarray(adjacency, dtype=float)  # the kernel writes in place; int/bool would truncate
         super().__init__(adjacency)
         if not 0 <= phi <= 1:
             raise ValueError(f"phi must be in [0, 1], got {phi}")
