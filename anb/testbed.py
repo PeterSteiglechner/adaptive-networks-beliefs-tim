@@ -233,6 +233,7 @@ class Testbed:
             frame = self._attach_at_end(frame, responses)
         else:
             frame = self.aggregator.aggregate(frame, responses)
+        frame = self._extras_last(frame)
 
         result = SimulationResult(frame, self.params(), seed, self.config.detail)
         if adaptive:
@@ -314,6 +315,12 @@ class Testbed:
         start = time.perf_counter()
         path = self.run(seed).save(out_dir, legacy_names)
         return SavedRun(seed, path, time.perf_counter() - start)
+
+    def _extras_last(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """Move metrics that are not legacy ones (e.g. `network_metrics()`) behind all legacy columns: new outputs are only appended."""
+        legacy = {m.name for m in default_metrics()}
+        extras = [m.name for m in self.metrics if m.name not in legacy]
+        return frame[[c for c in frame.columns if c not in extras] + extras] if extras else frame
 
     def _attach_at_end(self, frame: pd.DataFrame, responses: pd.DataFrame) -> pd.DataFrame:
         """Detail mode: the dummies as 0/1 on the rows at t = T, NaN elsewhere, after the metric columns."""

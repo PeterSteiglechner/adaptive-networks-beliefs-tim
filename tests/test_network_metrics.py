@@ -1,6 +1,7 @@
 """Ticket 06: per-agent network metrics (seam 1: `Testbed.run` columns vs snapshots; seam 2: metrics on a hand-built state)."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from anb.agents import ANBAgent, AgentState
@@ -14,7 +15,8 @@ from anb.metrics import (
 )
 from anb.model import ANBModel, ModelSpec
 from anb.networks import AdaptiveNetwork, ErdosRenyiNetwork
-from anb.testbed import PressureSchedule, Testbed, TestbedConfig
+from anb.metrics import RESPONSE_COLUMNS
+from anb.testbed import WindowAggregator, PressureSchedule, Testbed, TestbedConfig
 
 N = 12
 NEW = ["soc_strength", "soc_homophily", "soc_max_w"]
@@ -39,7 +41,7 @@ A = np.array([
     [0.25, 0, 0, 0],
     [0, 0, 0, 0],
 ])
-X = np.array([0.4, -0.2, 1.0, 0.7])
+X = np.array([0.4, -0.2, 0.7, 0.7])  # distances from agent 0: 0.6 (weight 0.5) and 0.3 (weight 0.25)
 
 
 def test_metrics_on_a_hand_built_state():
@@ -47,7 +49,7 @@ def test_metrics_on_a_hand_built_state():
 
     np.testing.assert_allclose(NetworkStrength().compute(ctx), [0.75, 0.5, 0.25, 0.0])
     np.testing.assert_allclose(NetworkMaxWeight().compute(ctx), [0.5, 0.5, 0.25, 0.0])
-    expected = [(0.5 * 0.6 + 0.25 * 0.6) / 0.75, 0.6, 0.6, np.nan]
+    expected = [(0.5 * 0.6 + 0.25 * 0.3) / 0.75, 0.6, 0.3, np.nan]
     np.testing.assert_allclose(NetworkHomophily().compute(ctx), expected)
 
 
@@ -86,7 +88,7 @@ def test_columns_match_the_snapshots(budget):
     frame = result.frame
 
     assert list(frame.columns[:2 + 14]) == ["t", "id"] + [m.name for m in default_metrics()]
-    assert list(frame.columns[2 + 14:2 + 17]) == NEW
+    assert list(frame.columns[-3:]) == NEW
     for k, t in enumerate(result.snapshot_times):
         rows = frame[frame.t == t].sort_values("id")
         snap = result.snapshots[k]
@@ -110,3 +112,18 @@ def test_network_metrics_work_on_a_static_network():
     frame = run(spec_for(ErdosRenyiNetwork), network_metrics()).frame
 
     assert (frame.soc_strength == frame.n_nbs).all()  # 0/1 links
+
+
+def test_window_means_skip_the_steps_an_agent_is_isolated():
+    """Ensemble rows average the tracked steps with NaN skipped: an agent isolated at only some steps of a window
+    keeps the mean over its linked steps, and is NaN only if isolated at every step."""
+    nan = np.nan
+    frame = pd.DataFrame({
+        "t": [3, 3, 3, 4, 4, 4],
+        "id": [0, 1, 2, 0, 1, 2],
+        "soc_homophily": [0.2, nan, nan, 0.4, 0.5, nan],
+    })
+    out = WindowAggregator({"before": range(3, 5)}, []).aggregate(frame, pd.DataFrame(index=[0, 1, 2], columns=list(RESPONSE_COLUMNS), dtype=float))
+
+    row = out[out.t == 3.5].set_index("id").soc_homophily
+    np.testing.assert_allclose(row.to_numpy(), [0.3, 0.5, nan], equal_nan=True)

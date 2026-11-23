@@ -56,7 +56,8 @@ class NetworkStrength(Metric):
 class NetworkHomophily(Metric):
     """soc_homophily: Σ_k A_ik δ_ik / s_i, the A-weighted mean focal-belief distance to one's neighbours.
 
-    Always the actual focal beliefs (also in null runs). NaN for an agent with s_i = 0, i.e. no links.
+    Always the actual focal beliefs (also in null runs). NaN for an agent with s_i = 0, i.e. no links. In ensemble
+    output the window means skip NaN, so an agent isolated at only some steps keeps the mean over its linked steps.
     """
 
     name = "soc_homophily"
