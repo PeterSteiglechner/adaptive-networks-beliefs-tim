@@ -14,6 +14,7 @@ from joblib import Parallel, delayed
 from .io import legacy_filename, parameter_columns
 from .metrics import RESPONSE_COLUMNS, Metric, MetricsRecorder, ResponseClassifier, StepContext, default_metrics
 from .model import ModelSpec
+from .networks import AdaptiveNetwork
 
 log = logging.getLogger(__name__)
 
@@ -119,12 +120,18 @@ def output_path(params: dict, seed: int, detail: bool, directory="simOut", legac
 
 @dataclass
 class SimulationResult:
-    """One run: the finished frame, the parameters (spec and schedule), the seed and the output mode."""
+    """One run: the finished frame, the parameters (spec and schedule), the seed and the output mode.
+
+    On an `AdaptiveNetwork`, `snapshots` is the adjacency A at every tracked step, a `(n_times, N, N)` float array
+    (copies), and `snapshot_times` the `(n_times,)` steps. Both are `None` for static networks.
+    """
 
     frame: pd.DataFrame
     params: dict
     seed: int
     detail: bool = False
+    snapshots: np.ndarray | None = None
+    snapshot_times: np.ndarray | None = None
 
     def output_params(self) -> dict:
         """`params` plus the seed: what the output columns and the legacy filename are built from."""
@@ -149,6 +156,8 @@ class SimulationResult:
     def save(self, directory="simOut", legacy_names: bool = True) -> Path:
         """Write `to_frame()` as CSV under `directory` and return the path.
 
+        An adaptive run also writes `<stem>.npz` beside it, holding `times` and the stacked `adjacency` snapshots.
+
         With `legacy_names`, the name is legacy `run_one`'s (`sim_…`, under `detailed/` and ending in `_detailed` in
         detail mode), so `save("simOut")` from the repo root writes where the `analyse_*.py` scripts look. Legacy
         itself writes to `simOut_old_model/`, which keeps the two models' runs apart. Otherwise the name is
@@ -157,6 +166,8 @@ class SimulationResult:
         path = output_path(self.params, self.seed, self.detail, directory, legacy_names)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.to_frame().to_csv(path)
+        if self.snapshots is not None:
+            np.savez_compressed(path.with_suffix(".npz"), times=self.snapshot_times, adjacency=self.snapshots)
         return path
 
 
@@ -197,12 +208,21 @@ class Testbed:
         recorder = MetricsRecorder(self.metrics)
         tracked = set(self.config.track_times())
 
-        recorder.record(StepContext(model, 0, schedule.strength_at(0)))
+        adaptive = isinstance(model.network, AdaptiveNetwork)
+        snapshots, snapshot_times = [], []
+
+        def record(t, ext):
+            recorder.record(StepContext(model, t, ext))
+            if adaptive:
+                snapshots.append(model.network.adjacency.copy())
+                snapshot_times.append(t)
+
+        record(0, schedule.strength_at(0))
         for t in range(1, self.config.T + 1):
             ext = schedule.strength_at(t)
             model.step(t, ext, rng)
             if t in tracked:
-                recorder.record(StepContext(model, t, ext))
+                record(t, ext)
 
         frame = recorder.to_frame()
         responses = self.classifier.classify(frame)
@@ -211,7 +231,10 @@ class Testbed:
         else:
             frame = self.aggregator.aggregate(frame, responses)
 
-        return SimulationResult(frame, self.params(), seed, self.config.detail)
+        result = SimulationResult(frame, self.params(), seed, self.config.detail)
+        if adaptive:
+            result.snapshots, result.snapshot_times = np.stack(snapshots), np.array(snapshot_times)
+        return result
 
     def params(self) -> dict:
         """The run's parameters, without the seed: the spec's plus the schedule's `ext_strength` and `n_events`."""
