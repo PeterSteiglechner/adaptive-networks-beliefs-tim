@@ -20,6 +20,7 @@ class ANBModel:
 
     def step(self, t: int, ext: float, rng: np.random.Generator) -> None:
         self.agent.sweep(self.state, self.network.adjacency, t, ext, rng, self.rho)
+        self.network.update(self.state, t, rng)
 
 
 @dataclass

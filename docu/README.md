@@ -16,9 +16,11 @@ Code documentation for the ANB model and its analysis pipeline. The theory and r
 | [analysis-package.md](analysis-package.md) | The `anb.analysis` package: every paper figure and table from whatever runs a folder holds (runs found by parameter, `make_all`, CLI, notebook), the applicability rules and the reference |
 | [adr-001-numba-over-gpu.md](adr-001-numba-over-gpu.md) | Design decision: speed up the simulation with Numba on the CPU instead of a GPU |
 | [adr-002-testbed-architecture.md](adr-002-testbed-architecture.md) | Design decision: refactor into an `anb/` package with Agent/Network ABCs, an injectable model and a testbed |
+| [adr-003-network-update-hook.md](adr-003-network-update-hook.md) | Design decision: a per-step `Network.update` hook, with rewiring as a second Numba call per step (deviation from ADR-002) |
 | [class-design.md](class-design.md) | Mermaid class diagrams of the `anb/` package (one namespace per module), responsibilities of each class, and the resolution of ADR-002's open points |
 | [spec-anb-package.md](spec-anb-package.md) | The buildable spec the `anb/` package was implemented from: user stories, module decisions, test seams |
 | [validation.md](validation.md) | Statistical validation of `anb` against `ANBmodel.py`, comparing two output folders (`compare_old_new.py`: tables, ablations, reruns, shared starts), the benchmark, and the deliberate differences awaiting supervisor sign-off |
+| [adaptive-network.md](adaptive-network.md) | Design decisions for the adaptive social network extension (not implemented yet): the rewiring rule, budget and null variants, every new parameter and metric |
 
 ## The model in one paragraph
 
