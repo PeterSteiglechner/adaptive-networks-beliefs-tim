@@ -112,12 +112,6 @@ def test_update_never_modifies_the_agent_state():
         assert np.array_equal(before, after)
 
 
-def test_sampled_discovery_is_not_implemented_yet():
-    net = make_net(zeros(3), phi=0.5, discovery="sampled")
-    with pytest.raises(NotImplementedError):
-        net.update(make_state(np.zeros(3)), 0, np.random.default_rng(0))
-
-
 def test_same_seed_gives_same_rewiring():
     n = 12
     focal = np.random.default_rng(9).uniform(-1, 1, n)

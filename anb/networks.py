@@ -109,41 +109,95 @@ class AdaptiveNetwork(Network):
     def update(self, state, t, rng):
         if self.phi == 0 or (self.rewire_until is not None and t >= self.rewire_until):
             return
-        if self.discovery != "dense":
-            raise NotImplementedError("discovery='sampled': ticket 03")
         _rewire(
-            self.adjacency, state.focal_beliefs(), self.phi, self.d, self.sigma, self.w_min, self.null, rng,
+            self.adjacency, state.focal_beliefs(), self.phi, self.d, self.sigma, self.w_min, self.null,
+            self.discovery == "dense", self.K, self.q, rng,
         )
 
 
 @njit(cache=True)
-def _rewire(adjacency, focal, phi, d, sigma, w_min, null, rng):
-    """The dense rewiring pass on plain arrays, in place on `adjacency`. Runs as plain Python without JIT.
+def _draw_weighted(weights, rng):
+    """Index drawn proportionally to `weights`, or -1 if they sum to 0."""
+    total = weights.sum()
+    if total <= 0.0:
+        return -1
+    u = rng.random() * total
+    acc = 0.0
+    last = -1
+    for k in range(weights.shape[0]):
+        if weights[k] > 0.0:
+            acc += weights[k]
+            last = k
+            if u < acc:
+                return k
+    return last  # float rounding at the upper end
+
+
+@njit(cache=True)
+def _drift(adjacency, i, k, seen, phi, d, sigma, w_min):
+    """Move the pair (i, k) symmetrically by fraction `phi` towards T(delta); cut a decayed link below `w_min`."""
+    delta = abs(seen[i] - seen[k])
+    if sigma == 0.0:
+        target = 1.0 if delta < d else 0.0
+    else:
+        target = 1.0 / (1.0 + np.exp(min((delta - d) / sigma, 700.0)))
+    old = adjacency[i, k]
+    new = old + phi * (target - old)
+    if new < old and new < w_min:
+        new = 0.0
+    adjacency[i, k] = new
+    adjacency[k, i] = new
+
+
+@njit(cache=True)
+def _rewire(adjacency, focal, phi, d, sigma, w_min, null, dense, K, q, rng):
+    """The rewiring pass on plain arrays, in place on `adjacency`. Runs as plain Python without JIT.
 
     Agents take turns in a fresh random order and see the changes made earlier in the pass. Every pair is updated
     at most once, on the turn of whichever agent comes first. Under `null` the distances come from one random
     permutation of `focal` (drawn after the order). A pair drifts symmetrically by fraction `phi` towards
     T(delta) = 1 / (1 + exp((delta - d) / sigma)), the hard step for sigma = 0. A link that decreased and is now
     below `w_min` is set to 0, a growing link is never cut.
+
+    `dense`: an agent considers every other agent. Otherwise its current neighbours plus `K` candidates, each a
+    friend of a friend with probability `q` (a friend j ~ A[i, j], then k ~ A[j, k]) or else a uniform stranger.
+    An agent with no neighbours falls back to a stranger. Self and already-updated pairs are skipped (a skipped
+    candidate is not redrawn). Candidates are drawn from the network as it is at the start of the agent's turn.
     """
     n = adjacency.shape[0]
     order = rng.permutation(n)
     seen = focal[rng.permutation(n)] if null else focal
     done = np.zeros((n, n), dtype=np.bool_)
+    cand = np.empty(K, dtype=np.int64)
     for i in order:
-        for k in range(n):
-            if k == i or done[i, k]:
+        if dense:
+            for k in range(n):
+                if k == i or done[i, k]:
+                    continue
+                done[i, k] = True
+                done[k, i] = True
+                _drift(adjacency, i, k, seen, phi, d, sigma, w_min)
+            continue
+        for c in range(K):
+            k = -1
+            if rng.random() < q:
+                j = _draw_weighted(adjacency[i], rng)
+                if j >= 0:
+                    k = _draw_weighted(adjacency[j], rng)
+            if k < 0 and n > 1:  # stranger, or the fallback of an agent without neighbours
+                k = rng.integers(0, n - 1)
+                if k >= i:
+                    k += 1
+            cand[c] = k
+        for k in range(n):  # current neighbours, snapshot before this turn's updates
+            if adjacency[i, k] > 0.0 and k != i and not done[i, k]:
+                done[i, k] = True
+                done[k, i] = True
+                _drift(adjacency, i, k, seen, phi, d, sigma, w_min)
+        for c in range(K):
+            k = cand[c]
+            if k < 0 or k == i or done[i, k]:
                 continue
             done[i, k] = True
             done[k, i] = True
-            delta = abs(seen[i] - seen[k])
-            if sigma == 0.0:
-                target = 1.0 if delta < d else 0.0
-            else:
-                target = 1.0 / (1.0 + np.exp(min((delta - d) / sigma, 700.0)))
-            old = adjacency[i, k]
-            new = old + phi * (target - old)
-            if new < old and new < w_min:
-                new = 0.0
-            adjacency[i, k] = new
-            adjacency[k, i] = new
+            _drift(adjacency, i, k, seen, phi, d, sigma, w_min)
