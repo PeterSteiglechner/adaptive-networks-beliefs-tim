@@ -59,14 +59,32 @@ def test_q_zero_gains_come_from_strangers_across_components():
     assert crossed > 30  # a uniform stranger lands in the other component most of the time
 
 
+def test_q_decides_between_friend_of_friend_and_stranger_for_the_same_pair():
+    # Path 0-1-2 inside 31 agents (the rest in pairs, nobody isolated). Creating the link (0, 2) is a triadic
+    # introduction; a uniform stranger hits it only with probability about 1/30 per draw.
+    n = 31
+    base = path(3, extra=n - 3)
+    for i in range(3, n, 2):
+        base[i, i + 1] = base[i + 1, i] = 1.0
+    rate = {}
+    for q in (0.0, 0.5, 1.0):
+        rate[q] = np.mean([run_update(make_net(base, K=1, q=q), s)[0, 2] > 0 for s in range(400)])
+    assert rate[0.0] < 0.15
+    assert rate[1.0] > 0.4
+    assert rate[0.0] < rate[0.5] < rate[1.0]
+
+
 def test_isolated_agent_with_q_one_still_gets_candidates():
     n = 6
-    a = run_update(make_net(np.zeros((n, n)), K=2, q=1.0), 0)
-    assert (a > 0).any()
-    # every agent looked at K = 2 candidates and was itself a candidate for others: no agent stays isolated here
-    # unless all its own draws were skipped, which cannot happen for 2 draws among 5 strangers and no done pairs
-    # for the first agent in the order, so at least that agent has two links
-    assert (np.count_nonzero(a, axis=1) >= 1).sum() >= 3
+    base = path(5, extra=1)  # agent 5 has no neighbours; 0-4 form a path
+    for seed in range(30):
+        a = run_update(make_net(base, K=2, q=1.0), seed)
+        # the fallback gives the isolated agent strangers; every pair it draws ends up updated, hence linked
+        assert a[5].sum() > 0
+    for seed in range(10):
+        a = run_update(make_net(np.zeros((n, n)), K=2, q=1.0), seed)
+        # nobody has neighbours, so every agent's own turn contributes at least one stranger pair
+        assert (np.count_nonzero(a, axis=1) >= 1).all()
 
 
 def test_k_zero_updates_only_existing_neighbour_pairs():
@@ -106,27 +124,39 @@ def test_decaying_link_below_w_min_is_cut_and_growing_link_is_not():
     net = make_net(a, phi=0.5, d=0.5, K=3, q=0.5, w_min=0.01)
     net.update(state, 0, np.random.default_rng(0))
     assert net.adjacency[0, 1] == net.adjacency[1, 0] == 0.0
-    grown = net.adjacency[2:, 2:]
-    assert (grown[~np.eye(2, dtype=bool)] <= 0.5).all()
+    grown = []
+    for seed in range(20):
+        net_g = make_net(a, phi=0.5, d=0.5, K=3, q=0.5, w_min=0.01)
+        net_g.update(state, 0, np.random.default_rng(seed))
+        grown.append(net_g.adjacency[2, 3])
+    assert set(grown) <= {0.0, 0.5}  # a new link grows by phi and is never cut at birth
+    assert 0.5 in grown
     net2 = make_net(np.zeros((4, 4)), phi=0.005, K=3, q=0.5, w_min=0.01)
     net2.update(make_state(4), 0, np.random.default_rng(0))
     assert net2.adjacency[net2.adjacency > 0].min() == 0.005  # growth below w_min survives
 
 
-@pytest.mark.parametrize("budget_null", [(False,), (True,)])
-def test_invariants_hold_over_many_sampled_steps(budget_null):
-    (null,) = budget_null
-    n = 20
+@pytest.mark.parametrize("null", [False, True])
+def test_invariants_hold_over_many_sampled_steps(null):
+    n, phi, w_min = 20, 0.3, 0.05
     rng = np.random.default_rng(3)
-    net = AdaptiveNetwork.build(n, rng, link_prob=0.2, phi=0.3, d=0.6, sigma=0.2, K=3, q=0.5, null=null)
+    net = AdaptiveNetwork.build(n, rng, link_prob=0.2, phi=phi, d=0.6, sigma=0.2, w_min=w_min, K=3, q=0.5, null=null)
     state = make_state(n)
     state.beliefs[:, 0] = rng.uniform(-1, 1, n)
     for t in range(30):
+        before = net.adjacency.copy()
         net.update(state, t, rng)
         a = net.adjacency
         assert np.array_equal(a, a.T)
         assert (np.diag(a) == 0).all()
         assert a.min() >= 0 and a.max() <= 1
+        # at most one update per pair: a single drift moves a weight by at most phi (a cut by less, below w_min)
+        assert np.abs(a - before).max() <= phi + 1e-12
+        # cut-off: a weight that fell is either 0 or still at least w_min
+        fell = a < before
+        assert ((a[fell] == 0) | (a[fell] >= w_min)).all()
+        # a weight that grew is never cut, so nothing positive appears below its drift size
+        assert (a[(a > before)] > 0).all()
 
 
 def test_same_seed_same_sampled_rewiring():
