@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 import numpy as np
+from numba import njit
 
 if TYPE_CHECKING:
     from .agents import AgentState
@@ -107,4 +108,41 @@ class AdaptiveNetwork(Network):
     def update(self, state, t, rng):
         if self.phi == 0 or (self.rewire_until is not None and t >= self.rewire_until):
             return
-        raise NotImplementedError("rewiring kernel: ticket 02")
+        if self.discovery != "dense":
+            raise NotImplementedError("discovery='sampled': ticket 03")
+        _rewire(
+            self.adjacency, state.focal_beliefs(), self.phi, self.d, self.sigma, self.w_min, self.null, rng,
+        )
+
+
+@njit(cache=True)
+def _rewire(adjacency, focal, phi, d, sigma, w_min, null, rng):
+    """The dense rewiring pass on plain arrays, in place on `adjacency`. Runs as plain Python without JIT.
+
+    Agents take turns in a fresh random order and see the changes made earlier in the pass. Every pair is updated
+    at most once, on the turn of whichever agent comes first. Under `null` the distances come from one random
+    permutation of `focal` (drawn after the order). A pair drifts symmetrically by fraction `phi` towards
+    T(delta) = 1 / (1 + exp((delta - d) / sigma)), the hard step for sigma = 0. A link that decreased and is now
+    below `w_min` is set to 0, a growing link is never cut.
+    """
+    n = adjacency.shape[0]
+    order = rng.permutation(n)
+    seen = focal[rng.permutation(n)] if null else focal
+    done = np.zeros((n, n), dtype=np.bool_)
+    for i in order:
+        for k in range(n):
+            if k == i or done[i, k]:
+                continue
+            done[i, k] = True
+            done[k, i] = True
+            delta = abs(seen[i] - seen[k])
+            if sigma == 0.0:
+                target = 1.0 if delta < d else 0.0
+            else:
+                target = 1.0 / (1.0 + np.exp(min((delta - d) / sigma, 700.0)))
+            old = adjacency[i, k]
+            new = old + phi * (target - old)
+            if new < old and new < w_min:
+                new = 0.0
+            adjacency[i, k] = new
+            adjacency[k, i] = new

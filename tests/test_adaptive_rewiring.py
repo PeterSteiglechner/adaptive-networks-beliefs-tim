@@ -1,0 +1,156 @@
+"""Ticket 02: dense homophilic rewiring through `AdaptiveNetwork.update(state, t, rng)` on hand-built states."""
+
+import numpy as np
+import pytest
+
+from anb.agents import AgentState
+from anb.networks import AdaptiveNetwork
+
+
+def make_state(focal_values):
+    """An `AgentState` with M = 2 beliefs, focal belief 0, and the given focal values."""
+    n = len(focal_values)
+    beliefs = np.zeros((n, 2))
+    beliefs[:, 0] = focal_values
+    return AgentState(beliefs, np.zeros((n, 2, 2)), np.zeros((n, 1, 2)), np.zeros(n, dtype=np.int64))
+
+
+def make_net(adjacency, **kw):
+    adjacency = np.array(adjacency, dtype=float)
+    kw.setdefault("discovery", "dense")
+    return AdaptiveNetwork(adjacency, 0.5, **kw)
+
+
+def zeros(n):
+    return np.zeros((n, n))
+
+
+def test_each_pair_updates_at_most_once_per_step():
+    n = 6
+    net = make_net(zeros(n), phi=0.3, d=0.5, sigma=1e-3)  # everyone identical: T = 1
+    net.update(make_state(np.zeros(n)), 0, np.random.default_rng(0))
+    off = ~np.eye(n, dtype=bool)
+    assert np.array_equal(net.adjacency[off], np.full(n * (n - 1), 0.3))
+
+
+def test_growing_link_below_w_min_stays_positive():
+    net = make_net(zeros(3), phi=0.005, w_min=0.01, d=0.5, sigma=1e-3)
+    net.update(make_state(np.zeros(3)), 0, np.random.default_rng(0))
+    assert (net.adjacency[~np.eye(3, dtype=bool)] == 0.005).all()
+
+
+def test_decaying_link_crossing_w_min_becomes_exactly_zero():
+    # A = 0.012, target 0 (far apart), phi = 0.5 -> 0.006 < w_min; a link at 0.5 only decays to 0.25.
+    a = zeros(3)
+    a[0, 1] = a[1, 0] = 0.012
+    a[0, 2] = a[2, 0] = 0.5
+    net = make_net(a, phi=0.5, w_min=0.01, d=0.5, sigma=1e-3)
+    net.update(make_state([0.0, 1.5, 1.5]), 0, np.random.default_rng(0))
+    assert net.adjacency[0, 1] == net.adjacency[1, 0] == 0.0
+    assert net.adjacency[0, 2] == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_hard_step_with_phi_one_gives_exact_zero_one_links(seed):
+    n = 10
+    rng = np.random.default_rng(seed)
+    focal = rng.choice(np.linspace(-1, 1, 21), size=n)
+    start = rng.random((n, n))
+    start = np.triu(start, 1) + np.triu(start, 1).T
+    net = make_net(start, phi=1.0, d=0.7, sigma=0.0)
+    net.update(make_state(focal), 0, rng)
+    delta = np.abs(focal[:, None] - focal[None, :])
+    expected = (delta < 0.7).astype(float)
+    np.fill_diagonal(expected, 0.0)
+    assert np.array_equal(net.adjacency, expected)
+
+
+def test_dense_discovery_reaches_every_pair():
+    n = 8
+    net = make_net(zeros(n), phi=0.5, d=2.5, sigma=0.0)
+    net.update(make_state(np.linspace(-1, 1, n)), 0, np.random.default_rng(1))
+    off = ~np.eye(n, dtype=bool)
+    assert (net.adjacency[off] == 0.5).all()
+
+
+@pytest.mark.parametrize("null", [False, True])
+@pytest.mark.parametrize("sigma", [0.0, 0.2])
+def test_adjacency_stays_symmetric_zero_diagonal_in_unit_interval(null, sigma):
+    n = 15
+    rng = np.random.default_rng(3)
+    net = AdaptiveNetwork.build(n, rng, link_prob=0.3, phi=0.3, d=0.6, sigma=sigma, null=null, discovery="dense")
+    state = make_state(rng.uniform(-1, 1, n))
+    for t in range(10):
+        net.update(state, t, rng)
+        a = net.adjacency
+        assert np.array_equal(a, a.T)
+        assert (np.diag(a) == 0).all()
+        assert a.min() >= 0 and a.max() <= 1
+
+
+def test_no_rewiring_from_rewire_until_leaves_adjacency_and_rng_unchanged():
+    n = 6
+    net = make_net(np.ones((n, n)) - np.eye(n), phi=0.5, rewire_until=4)
+    rng = np.random.default_rng(0)
+    before, a0 = rng.bit_generator.state, net.adjacency.copy()
+    net.update(make_state(np.linspace(-1, 1, n)), 4, rng)
+    net.update(make_state(np.linspace(-1, 1, n)), 9, rng)
+    assert rng.bit_generator.state == before
+    assert np.array_equal(net.adjacency, a0)
+    net.update(make_state(np.linspace(-1, 1, n)), 3, rng)
+    assert not np.array_equal(net.adjacency, a0)
+
+
+def test_update_never_modifies_the_agent_state():
+    n = 8
+    rng = np.random.default_rng(0)
+    state = make_state(rng.uniform(-1, 1, n))
+    snapshot = [x.copy() for x in (state.beliefs, state.edge_weights, state.delta_memory, state.focal)]
+    net = AdaptiveNetwork.build(n, rng, link_prob=0.5, phi=0.4, discovery="dense", null=True)
+    net.update(state, 0, rng)
+    for before, after in zip(snapshot, (state.beliefs, state.edge_weights, state.delta_memory, state.focal)):
+        assert np.array_equal(before, after)
+
+
+def test_sampled_discovery_is_not_implemented_yet():
+    net = make_net(zeros(3), phi=0.5, discovery="sampled")
+    with pytest.raises(NotImplementedError):
+        net.update(make_state(np.zeros(3)), 0, np.random.default_rng(0))
+
+
+def test_same_seed_gives_same_rewiring():
+    n = 12
+    focal = np.random.default_rng(9).uniform(-1, 1, n)
+    out = []
+    for _ in range(2):
+        rng = np.random.default_rng(4)
+        net = AdaptiveNetwork.build(n, rng, link_prob=0.3, phi=0.3, discovery="dense")
+        net.update(make_state(focal), 0, rng)
+        out.append(net.adjacency)
+    assert np.array_equal(*out)
+
+
+def test_null_uses_shuffled_focal_beliefs():
+    # Hard step, phi = 1: homophilic links are exactly 'delta < d' on real beliefs; the null's are not.
+    n = 20
+    focal = np.linspace(-1, 1, n)
+    delta = np.abs(focal[:, None] - focal[None, :])
+    real = (delta < 0.3).astype(float)
+    np.fill_diagonal(real, 0.0)
+    net = make_net(zeros(n), phi=1.0, d=0.3, sigma=0.0, null=True)
+    net.update(make_state(focal), 0, np.random.default_rng(0))
+    assert not np.array_equal(net.adjacency, real)
+    assert net.adjacency.sum() == pytest.approx(real.sum())  # a permutation keeps the pair distances' multiset
+
+
+def test_null_weights_do_not_follow_actual_distance():
+    n = 40
+    focal = np.random.default_rng(5).uniform(-1, 1, n)
+    delta = np.abs(focal[:, None] - focal[None, :])
+    iu = np.triu_indices(n, 1)
+    corr = []
+    for seed in range(5):
+        net = make_net(zeros(n), phi=1.0, d=0.5, sigma=0.0, null=True)
+        net.update(make_state(focal), 0, np.random.default_rng(seed))
+        corr.append(np.corrcoef(net.adjacency[iu], delta[iu])[0, 1])
+    assert abs(np.mean(corr)) < 0.1
