@@ -221,12 +221,11 @@ table is written, and that only Fig. A1/A2 (no detailed static runs) and Fig. A8
 ## Adaptive network analysis
 
 `anb.analysis.adaptive` (exported from `anb.analysis`) analyses a sweep of `AdaptiveNetwork` runs (`phi > 0`, each
-with its `.npz` of adjacency snapshots) against a **baseline** folder of static runs of the same setup. It ports
-`analyse_adaptive_extract.py` and `analyse_adaptive_network.py`, which stay as loose scripts for now. Background and
-results: [adaptive-network-analysis.md](adaptive-network-analysis.md).
+with its `.npz` of adjacency snapshots) against a **baseline** folder of static runs of the same setup. It replaces the
+loose scripts it grew from (deleted). Background and results: [adaptive-network-analysis.md](adaptive-network-analysis.md).
 
 ```bash
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --hsoc mean --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the

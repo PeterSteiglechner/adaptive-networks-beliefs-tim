@@ -1,7 +1,6 @@
 """The adaptive network's analysis: per-run and per-agent extracts, variant labels, comparisons, responses, figures.
 
-Ports `analyse_adaptive_extract.py` and `analyse_adaptive_network.py` (see `docu/adaptive-network-analysis.md`) onto
-the folder index, `FigureResult` and `make_all`. A sweep of `AdaptiveNetwork` runs (`phi > 0`, each with an `.npz` of
+Replaces the loose adaptive analysis scripts (see `docu/adaptive-network-analysis.md`); built on the folder index, `FigureResult` and `make_all`. A sweep of `AdaptiveNetwork` runs (`phi > 0`, each with an `.npz` of
 adjacency snapshots) is read together with a **baseline** folder of static runs of the same setup. Each run becomes
 one row of numbers at t = 0 / 1 / 100 / 200 (`extract`, cached); the variants are named from their parameters
 (`variant_label`), compared with Mann–Whitney tests (`compare`, `default_comparisons`) and shown in two tables and

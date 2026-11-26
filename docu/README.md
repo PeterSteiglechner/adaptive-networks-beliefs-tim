@@ -20,6 +20,7 @@ Code documentation for the ANB model and its analysis pipeline. The theory and r
 | [class-design.md](class-design.md) | Mermaid class diagrams of the `anb/` package (one namespace per module), responsibilities of each class, and the resolution of ADR-002's open points |
 | [spec-anb-package.md](spec-anb-package.md) | The buildable spec the `anb/` package was implemented from: user stories, module decisions, test seams |
 | [validation.md](validation.md) | Statistical validation of `anb` against `ANBmodel.py`, comparing two output folders (`compare_old_new.py`: tables, ablations, reruns, shared starts), the benchmark, and the deliberate differences awaiting supervisor sign-off |
+| [adaptive-network-analysis.md](adaptive-network-analysis.md) | Analysis of the adaptive network sweeps (state, responses, social pull, null), the problems found, the alternatives now implemented as `AdaptiveNetwork` parameters, and how to reproduce with `anb.analysis` |
 | [adaptive-network.md](adaptive-network.md) | Design decisions for the adaptive social network extension (implemented): the rewiring rule, budget and null variants, every new parameter and metric, the `.npz` adjacency snapshots and their population summaries (`anb/network_summaries.py`) |
 
 ## The model in one paragraph

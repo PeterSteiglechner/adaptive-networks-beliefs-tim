@@ -19,9 +19,10 @@ dissimilar agents fade and eventually vanish. Two controls let us tell what caus
   reference to the partner's actual belief. This separates the effect of homophily from that of having a
   dynamic network at all.
 
-Two **budget variants** separate *whom* an agent listens to from *how much* social pressure it feels. This matters
+Three **budget variants** (`none`, `strength`, `split`; §2.4) separate *whom* an agent listens to from *how much* social pressure it feels. This matters
 because the social input on the focal belief is a sum, $\rho\sum_k A_{ik}x^{(k)}_{foc}$, so total link weight is
-social influence strength.
+social influence strength. Three further rules (v3, §2.3a) shape the rewiring: a **tolerance** θ for dissent, a
+structural **floor** below which initial ties never fall, and a link **cost**.
 
 ## 2. The dynamic network
 
@@ -46,8 +47,8 @@ Inside the rewiring pass the rules apply in this order: the tolerance check (§2
 cost-adjusted target $T'$, the structural floor, then the cut. The floor therefore comes **before** the budget.
 
 In code, `ANBModel.step` calls `network.update(state, t, rng)` after the sweep. That is a second Numba call
-per step, which deviates from ADR-002 ("one sweep call per step is the Numba boundary"). The deviation gets its own
-short ADR. `Agent` and `Network` stay decoupled.
+per step, which deviates from ADR-002 ("one sweep call per step is the Numba boundary"). The deviation is recorded in
+[adr-003-network-update-hook.md](adr-003-network-update-hook.md). `Agent` and `Network` stay decoupled.
 
 ### 2.3 One agent's turn
 
@@ -145,6 +146,10 @@ $$
   Rows with $r_i \le 0$ (dissent already uses the whole budget) or without similar links get factor 1 and are left
   unscaled, so a transient overshoot clears itself through the tolerance rule. As with `"strength"`, targets that
   the support cannot hold (rows sharing one tie but with different $r_i$) are reported by the warning.
+  **Expect these warnings in a split sweep.** On sparse similar support the scaling does not reach the targets within
+  its 20 steps and emits `RuntimeWarning: budget not met` (about 3900 times in the 1000 runs of the prototype check,
+  all from the split variants). Single steps can then be far off their row sums. The results were not affected
+  (the package matches the prototype in distribution), so the warning can be filtered in a sweep.
 
 ### 2.5 Null model (`null=True`)
 
@@ -169,8 +174,8 @@ All of them are parameters of the new `AdaptiveNetwork(Network)`, passed via `Mo
 |-------|--------|---------|----------------|---------|
 | `link_prob` | $p$ | (as now) | (0, 1] | Link probability of the initial ER network (weights 1). Unchanged, now also sets each agent's budget $s^0_i$. |
 | `phi` | φ | 0.05 | [0, 1] | Rewiring rate: the fraction of the gap to the target $T$ closed per pair per step. **φ = 0 gives the static model.** |
-| `d` | $d$ | 0.5 | [0, 2] | Confidence bound: the focal-belief distance at which $T = 0.5$. Small $d$ means only near-identical agents attract each other. $d \ge 2$ means everyone does. |
-| `sigma` | σ | 0.1 | > 0 (σ → 0 allowed as the hard limit) | Sharpness of $T$ around $d$. Small σ gives a hard threshold, large σ a smooth decline with distance. |
+| `d` | $d$ | 0.5 | ≥ 0 (no upper bound) | Confidence bound: the focal-belief distance at which $T = 0.5$. Small $d$ means only near-identical agents attract each other. $d \ge 2$ means everyone does. |
+| `sigma` | σ | 0.1 | ≥ 0 (σ = 0 is the hard step) | Sharpness of $T$ around $d$. Small σ gives a hard threshold, large σ a smooth decline with distance. |
 | `w_min` | $w_{min}$ | 0.01 | any float except $+\infty$ and NaN; $-\infty$ allowed | Cut-off: a link below this is removed (set to 0) if it decayed or its target $T'$ is below it. Only links heading for $T' \ge w_{min}$ may stay below it. $w_{min} \le 0$ never cuts. |
 | `discovery` | – | `"sampled"` | `"sampled"`, `"dense"` | Which non-neighbours an agent considers each turn. `"sampled"`: K candidates. `"dense"`: all agents. |
 | `K` | $K$ | 2 | int ≥ 0 | Number of candidate new contacts per agent per turn (`"sampled"` only). |
@@ -182,14 +187,15 @@ All of them are parameters of the new `AdaptiveNetwork(Network)`, passed via `Mo
 | `null` | – | `False` | bool | Permutation null: targets from shuffled focal beliefs. |
 | `rewire_until` | – | `None` | int ≥ 0 or `None` | Rewiring runs only while $t <$ `rewire_until`. `None` means the whole run. Mirrors `learning_until`. Example: 101 freezes the network before the pressure. |
 
-**First sweep** (starting values, to check against a few detailed runs before committing): φ ∈ {0, 0.01, 0.05,
+**First sweep** (historical; it only had budget none and strength; starting values, to check against a few detailed runs before committing): φ ∈ {0, 0.01, 0.05,
 0.2} × d ∈ {0.25, 0.5, 1.0} × budget ∈ {none, strength} × null ∈ {False, True}, on the paper's base configuration.
 
 ## 4. New metrics and outputs
 
 New outputs are **only appended**, as extra CSV columns or a separate file. Existing columns keep their
-meaning, so the frozen `analyse_*.py` scripts and `anb.analysis` keep working unchanged, and new (still to be
-defined) analyses of the adaptive network have the data they need.
+meaning, so the frozen `analyse_*.py` scripts and `anb.analysis` keep working unchanged, and the analyses of the adaptive network (`adaptive_state`, `adaptive_response_table`, `adaptive_responses`,
+`adaptive_pull` in `anb.analysis.adaptive`, see [adaptive-network-analysis.md](adaptive-network-analysis.md) and
+[analysis-package.md](analysis-package.md)) have the data they need.
 
 ### 4.1 Per-agent columns (new `Metric` classes, one value per agent and tracked step)
 
@@ -273,7 +279,8 @@ as CLAUDE.md requires.
 
 ## 7. Out of scope (for now)
 
-- The new analyses and figures for the adaptive network (assortativity over time, fragmentation, link between
-  network position and compliance/resistance). The outputs in §4 are designed so they can be added later.
+- Further analyses beyond those implemented in `anb.analysis.adaptive` (see
+  [adaptive-network-analysis.md](adaptive-network-analysis.md)), such as assortativity over time or the link between
+  network position and compliance/resistance.
 - Directed links, similarity based on whole belief networks, influencer agents, heterogeneous φ.
 - `ANBmodel.py` stays frozen. All of this lives in `anb/`.

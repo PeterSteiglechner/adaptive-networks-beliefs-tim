@@ -1,0 +1,365 @@
+# Adaptive network: analysis of the first sweep, problems, and alternatives
+
+**Status:** analysis of `simOut_dynamic_model` (2026-11-25). Design under test: [adaptive-network.md](adaptive-network.md).
+The analysis now lives in `anb.analysis.adaptive` (§6). The alternatives of §4 are implemented as parameters of
+`AdaptiveNetwork`, after a throwaway prototype (50 seeds) had shown that they work. The figures are in
+`docu/img/adaptive-analysis/`. These PNGs are frozen snapshots from the (deleted) prototype analysis scripts; the package
+regenerates the same content under other names (§6: F2 is `adaptive_responses`, F3 is `adaptive_pull`).
+
+## TL;DR
+
+1. **Every adaptive variant sorts the population into two perfectly segregated camps before the pressure starts.**
+   At t = 100 the share of link weight between agents with opposite focal signs is 0.000 (homophilic), 0.004
+   (budget) and 0.025 (null), against 0.400 in the static model. All 84 cell × pressure comparisons are
+   significant, with Cliff's δ = −1 (complete separation).
+2. **This removes exactly the counter-pressure you were worried about.** In ANB, social influence only
+   assimilates. The *only* social force that pushes a misaligned agent towards the pressure side comes from
+   neighbours who already hold the other belief. Once those ties are cut, the social input becomes a pure
+   echo-chamber pull ($H_{soc} = -0.332 \approx -\rho$, its minimum, against −0.061 static).
+3. **Without a budget, homophily is confounded with a 5× stronger social coupling.** Strength grows from 9.9 to 52.9
+   (density 0.10 → 0.56: each camp becomes a clique). Resistance is ≈ 1 up to s = 8. Responses happen per camp,
+   all or nothing: a camp flips iff $s > \rho\,(n_{camp}-1)$, and resilience is ≈ 0 at every s.
+4. **The current null is not a valid control.** Its targets are redrawn every step, so links almost never decay
+   to the cut-off. The network fills up (density 0.95, strength 81.5) and the population reaches global
+   consensus in 92 of 100 seeds. Its response shares are artefacts.
+5. **A budget-matched null fixes this and gives a clean result.** Under `budget="strength"`, the nulls (per step
+   or fixed permutation) give the same resistance as the static model (s = 4: 0.30 vs 0.30, p = 0.9). Homophily
+   under the budget raises it to 0.62 (δ = +0.94, p < 1e-15). So *a dynamic network as such* does nothing, and
+   the whole effect is homophilic sorting.
+6. **Your "keep the dissenting link" idea works, but only with a two-compartment budget.** A tolerance rule
+   (dissenting ties are kept while their share is ≤ θ) has no effect under the current Sinkhorn budget. The
+   dissenting ties are not cut, but new similar ties dilute them (cross share 0.004). With a *split budget*
+   (dissenting ties keep their weight, and only the similar ties are rescaled to the rest of $s^0_i$), θ = 0.3
+   keeps 18 % cross-camp weight. Resistance at s = 4 drops from 0.62 to 0.46, and resilience recovers from 0.15
+   to 0.34. θ is then a single dial between the segregated network and the static one.
+
+## 1. Data
+
+| Folder | Content |
+|---|---|
+| `simOut_dynamic_model` | 3 network variants × 14 paper cells (ω0, ε, μ, `fixedBNat100`) × 6 pressures × 100 seeds = 25 200 runs, each with a `.npz` |
+| `simOut_new_model` | the same 14 × 6 × 100 runs on the static `ErdosRenyiNetwork` (baseline) |
+
+All adaptive runs use the defaults φ = 0.05, d = 0.5, σ = 0.1, K = 2, q = 0.5, w_min = 0.01, sampled discovery,
+and no `rewire_until`. The variants are **homophilic** (`budget="none"`), **budget** (`budget="strength"`) and
+**null** (`null=True`, `budget="none"`). Seeds match across folders, so a seed has the same initial beliefs and
+the same initial ER network in every variant.
+
+"Base cell" means ω0 = 0.2, ε = 1, μ = 0, BN not frozen. The tests run over all 14 cells × 5 pressures
+(s > 0). Each one is a Mann–Whitney U test on the per-seed shares (unpaired, which is conservative given the
+shared seeds), with Holm correction within each family and Cliff's δ as the effect size.
+
+## 2. Findings
+
+### F1. The state before the pressure (t = 100, base cell, mean over 100 seeds)
+
+| | static | homophilic | budget | null |
+|---|---|---|---|---|
+| opposite-sign share of link weight | 0.400 | **0.000** | **0.004** | 0.025 |
+| mean strength $s_i$ | 9.9 | **52.9** | 9.9 | **81.5** |
+| link density | 0.10 | 0.56 | 0.54 | **0.95** |
+| connected components | 1 | 1.69 | 1.42 | 1 |
+| focal assortativity (Newman r) | ≈ 0 | 1.000 | 0.985 | 0.68 |
+| share extreme ($\lvert x_{foc}\rvert \ge 0.9$) | 0.82 | 1.00 | 0.92 | 0.99 |
+| majority share (consensus) | 0.65 | 0.65 | 0.63 | **0.98** |
+| $H_{soc}$ (min is −ρ = −0.333) | −0.061 | −0.332 | −0.306 | −0.317 |
+| largest weight seen (budget: uncapped) | 1 | 1 | 1.81 (max 10.0) | 1 |
+
+Across all cells (H7/H8: 84/84 tests significant, δ = −1), both homophilic variants destroy the cross-cutting ties.
+The homophilic variant also makes everyone extreme (H10: 84/84, δ = +1). Segregation is fast. In a detailed
+trace of one seed (budget, seed 3), the cross share falls from 0.47 at t = 0 to 0.13 at t = 20 and to 0.002 at
+t = 50. The network is sorted long before the pressure arrives.
+
+The camps are not separated by a few weak ties: in the homophilic variant they are disconnected in 69 % of the
+runs (components ≥ 2).
+
+### F2. Responses (base cell, share of misaligned agents)
+
+![Responses](img/adaptive-analysis/responses_base.png)
+
+| s | compliant: static / homo / budget / null | resilient | resistant |
+|---|---|---|---|
+| 1 | 0.08 / 0.00 / 0.02 / 0.14 | 0.03 / 0.00 / 0.00 / 0.00 | 0.88 / 1.00 / 0.98 / 0.86 |
+| 2 | 0.14 / 0.00 / 0.05 / 0.14 | 0.11 / 0.00 / 0.00 / 0.00 | 0.74 / 1.00 / 0.95 / 0.86 |
+| 4 | 0.28 / 0.00 / 0.22 / 0.14 | 0.42 / 0.00 / 0.15 / 0.00 | 0.30 / 1.00 / 0.63 / 0.86 |
+| 8 | 0.36 / 0.14 / 0.34 / 0.14 | 0.60 / 0.00 / 0.61 / 0.00 | 0.04 / 0.86 / 0.05 / 0.86 |
+| 16 | 0.37 / 0.78 / 0.35 / 0.28 | 0.63 / 0.00 / 0.66 / 0.00 | 0.00 / 0.22 / 0.00 / 0.72 |
+
+Hypothesis tests over all cells:
+
+| Hypothesis | Significant (Holm 5 %) | median δ | Reading |
+|---|---|---|---|
+| H1 resistance homophilic > static | 68/70 | +0.80 | strong, everywhere except at the top pressures with a strong static BN |
+| H4 resistance homophilic > budget | 64/70 | +0.71 | most of the "homophilic" effect is the strength growth, not the sorting |
+| H2 resistance budget vs static | 31/70 | +0.03 | strong at s ≤ 2 (δ ≈ 0.5–1.0) and at s = 4 for μ ≤ 0.005. It vanishes at s ≥ 8, for μ ≥ 0.01 at s = 4, and for the static-BN cells (ε = 0, δ ≈ 0) |
+| H6 compliance budget < static | 56/70 | −0.34 | fewer lasting changes under the budget |
+| H5 resilience budget vs static | 55/70 | 0.00 (−0.99…+0.47) | lower at moderate s, slightly higher at high s |
+| H3 resistance homophilic vs null | 33/70 | −0.06 | not interpretable, because the null is degenerate (F4) |
+| H9 consensus null > static | 78/84 | +0.97 | the null drives the population to consensus |
+
+The budget effect vanishes when the BN cannot learn (ε = 0). That fits the reading that, in the budget variant,
+the echo chamber works mostly by entrenching the belief network (the focal belief never gets challenged, so it
+becomes coherent with the rest). With the raw social pull alone it would not vanish. This is a hypothesis
+worth a targeted test (e.g. `fixedBNat100`-style freezing at t = 50 instead of 100).
+
+### F3. Mechanism: the social pull that holds misaligned agents
+
+![Social pull](img/adaptive-analysis/field_vs_response.png)
+
+The pull towards the old side, $-\rho\sum_k A_{ik}x^{(k)}_{foc}$, at t = 100 for misaligned agents (mean):
+static 0.6, budget 3.2, homophilic 17.6, null 26.5. In the static model many misaligned agents already
+feel a net pull *towards* the pressure side, from their aligned neighbours (the box crosses 0). That pull is what
+the adaptive variants remove. In the budget variant every agent's whole budget pulls back
+($\rho s^0_i \approx 3.3$), which is the maximum possible.
+
+**Homophilic camps respond as blocks.** A camp is a clique of weight ≈ 1, so its pull is
+$\rho\,(n_{camp}-1)$. In the base cell (s ∈ {4, 8, 16}), whenever $s > \rho\,(n_{camp}-1)$ the misaligned camp flipped
+(57/57 runs). Below that threshold it resisted in 208/243 runs. At s = 16, 78 runs have compliance share
+exactly 1, 19 have 0, and 3 fall in between. Resilience is 0 at every s: a camp that flipped together has nobody
+left to pull it back. **The response classification measures camp size, not individual agents.**
+
+### F4. The null is degenerate
+
+* Per step, the null's targets come from a fresh permutation, so each pair's target is ≈ 0 or ≈ 1 at random. A link
+  born at weight φT ≈ 0.05 must decay in about $\ln(0.2)/\ln(0.95) \approx 31$ consecutive low-target steps
+  before it drops below w_min, with probability ≈ $2^{-31}$. So links are practically never cut, and the network
+  grows to density 0.95.
+* At strength ≈ 80, the coupling forces global consensus: 50/100 seeds end all positive (no misaligned agents,
+  excluded from the shares), 42 all negative (everyone misaligned, nobody can flip at s ≤ 8), and 7 have not
+  settled at t = 100.
+* Its flat "compliance" of 0.14 for s = 1…8 comes from those 7 unsettled runs converging to + after t = 100
+  whatever s is. It is 0.08 at s = 0 too.
+* The prototype's fixed-permutation null (one permutation per run, persistent fake partners) degenerates
+  in the same way without a budget (density 0.92, consensus 0.96). The problem is not only the redrawing. Any
+  rule without link costs densifies when the beliefs it reads don't sort into camps.
+
+### F5. Budget variant
+
+* The budget holds: the worst row-sum deviation at t = 100 is 0.07 %.
+* But the support still grows to density 0.54, so attention is spread thin across a whole camp (mean weight 0.18).
+  The weights are uncapped: max weight 1.8 on average and 10.0 at worst (one agent with one remaining tie).
+
+## 3. Problems with the current design
+
+| # | Problem | Evidence | Consequence |
+|---|---|---|---|
+| P1 | **Cutting removes the only counter-pressure.** Dissimilar ties always decay, with no floor and no tolerance | F1, F3 | Every homophilic run becomes an echo chamber before t = 100, and the pressure meets a sorted population |
+| P2 | **No cost or capacity for links** (`budget="none"`) | strength ×5.3, cliques | Homophily is confounded with stronger coupling. ρ effectively becomes ρ·5 |
+| P3 | **Null without a budget is not a control** | F4 | H3 is uninterpretable, and the stated purpose of the null (§1 of the design) is not met |
+| P4 | **Timescales are not separated.** Sorting finishes by t ≈ 50, and rewiring continues during the pressure | trace in F1, components rise to 1.83 at t = 200 | We can't tell "pre-sorted network" from "network reacting to the pressure" |
+| P5 | **The target is effectively binary.** 92–100 % of agents are extreme, so δ ∈ {≈ 0, ≈ 2} | F1 | The planned sweep over d ∈ {0.25, 0.5, 1.0} will barely matter after the early phase. Any d in (0.2, 1.8) acts alike |
+| P6 | **The response classification breaks under consensus and block flips** | F3, F4 | Shares are dominated by camp size or by unsettled runs. "Resilience" can't occur in cliques |
+| P7 | Uncapped budget weights (up to 10) | F5 | One tie carrying a whole budget is implausible. It is rare (median 1.18) but should be reported |
+| P8 | No snapshots between t = 1 and t = 91 in ensemble mode, and per-run analysis needs ~40 min of I/O | — | The segregation phase is invisible. Analyses are slow |
+
+## 4. Alternatives
+
+Each alternative below names the `AdaptiveNetwork` parameters that implement it (design: [adaptive-network.md](adaptive-network.md),
+naming of the runs: [adaptive-network.md](adaptive-network.md) §5). The table comes from a throwaway prototype
+that has since been deleted; the package reproduces it (next subsection).
+
+The prototype ran 50 seeds on the base cell, with the same seeds and the same initial conditions as the stored
+runs. Resistance shares are among misaligned agents. Tests are Mann–Whitney against the stored budget runs
+(seeds 0–49).
+
+| Rule | cross share t=100 | resistant s=2 | s=4 | s=8 | resilient s=4 |
+|---|---|---|---|---|---|
+| static (reference) | 0.405 | 0.74 | 0.30 | 0.05 | 0.41 |
+| budget (current) | 0.002 | 0.94 | 0.62 | 0.05 | 0.15 |
+| **per-step null + budget** | 0.438 | 0.70 | 0.30 | 0.04 | 0.42 |
+| **fixed-perm null + budget** | 0.417 | 0.71 | 0.31 | 0.05 | 0.42 |
+| tolerance θ = 0.3 + Sinkhorn budget | 0.004 | 0.94 | 0.62 | 0.05 | 0.16 |
+| **tolerance θ = 0.1 + split budget** | 0.058 | 0.93 | 0.55 | 0.05 | 0.24 |
+| **tolerance θ = 0.3 + split budget** | 0.176 | 0.88 | 0.46 | 0.05 | 0.34 |
+| structural floor 0.2 + budget | 0.070 | 0.91 | 0.52 | 0.05 | 0.26 |
+
+Against budget at s = 4: per-step null δ = +0.94 (p < 1e-15), tolerance θ = 0.3 split δ = +0.53 (p = 4e-6),
+floor δ = +0.33 (p = 0.005), tolerance θ = 0.1 split δ = +0.22 (p = 0.06). At s = 8 nothing differs (p > 0.2).
+Strong pressure overrides the network in every variant.
+
+### Check of the package against the prototype
+
+One-off run (not a test, 5 variants × s ∈ {0, 2, 4, 8} × seeds 0–49, base cell, the package's `AdaptiveNetwork`
+with `tolerance`, `budget`, `floor`, `null=True`) against the prototype pickle on the same seeds. Mann–Whitney
+(package vs prototype), n = 50 per side. The resistance share is among misaligned agents at s = 2/4/8; the cross
+share at t = 100 is measured before the pressure, so it is the same for every s and is tested once (s = 0, 50 seeds).
+Pooling the four s values would count each run four times. δ is Cliff's δ (package − prototype). The smallest
+uncorrected p over the 20 tests is 0.22 (1.0 after Holm).
+
+| Variant | cross share t=100 (pkg / proto, p) | resistance s=2 (pkg / proto, p) | s=4 | s=8 |
+|---|---|---|---|---|
+| tolerance θ = 0.1 + split | 0.056 / 0.058 (p = 0.22) | 0.925 / 0.927 (0.95) | 0.554 / 0.551 (0.92) | 0.054 / 0.053 (0.96) |
+| tolerance θ = 0.3 + split | 0.171 / 0.176 (p = 0.25) | 0.885 / 0.883 (0.78) | 0.457 / 0.459 (1.00) | 0.051 / 0.052 (0.86) |
+| tolerance θ = 0.3 + strength | 0.0039 / 0.0038 (p = 0.94) | 0.941 / 0.938 (0.82) | 0.623 / 0.623 (0.97) | 0.051 / 0.051 (0.96) |
+| floor 0.2 + strength | 0.0703 / 0.0703 (p = 1) | 0.913 / 0.913 (1) | 0.518 / 0.518 (1) | 0.051 / 0.051 (1) |
+| per-step null + strength | 0.440 / 0.438 (p = 0.92) | 0.713 / 0.700 (0.62) | 0.292 / 0.296 (0.61) | 0.041 / 0.041 (0.83) |
+
+**Verdict.** No test separates the package from the prototype (all uncorrected p > 0.2), so the numbers in the table
+above and in A1–A3 hold for the package. The floor variant is identical to the last digit: the rule and the
+RNG draws are the same. The remaining differences are small and have known causes:
+
+* **Dissent shares are computed once at the start of the pass.** The prototype recomputes $o_i$ at the turn of each
+  pair, so it sees the ties already changed earlier in the same pass, and the outcome depends on the random agent
+  order. The package takes one snapshot per pass. The split variants (and θ = 0.3 + strength) therefore draw
+  different random numbers and differ run by run. The cross share is a little lower in the package for both
+  split variants (−0.002 and −0.005, δ = −0.14 and −0.13, p = 0.22 and 0.25), the one consistent direction in the table.
+  A plausible reason: the live share rises as dissenting ties are tolerated and new similar ties come in, which
+  freezes a few more dissenting ties near the threshold than the start-of-pass share does. This is a reading, not
+  something we tested.
+* **The per-step null** draws its permutation at the same point as before, but the package's other draws moved, so
+  it matches in distribution only (cross share 0.440 / 0.438).
+* **The split budget warns.** The package raises its "budget not met after 20 scaling steps" `RuntimeWarning`
+  (3939 times in 1000 runs, all from the split variants), which the prototype did not. Row sums are then up to
+  about 57 % off their target in single steps (the similar sub-matrix often cannot hold $s^0_i - D_i$). The
+  prototype scaled silently with the same 20 steps. This does not change the results above, but a split sweep should
+  expect these warnings and `docu/adaptive-network.md` should say so.
+
+### A1. Budget-matched null (do this first)
+
+Package: `null=True` with `budget="strength"` (per-step permutation). The fixed permutation and the replayed-network
+null are not implemented.
+
+Run the null with the **same budget** as the homophilic run it is compared with, and drop the `none`-budget null
+or flag it as a densification control. Both null forms match the static model under the budget, which gives the
+clean decomposition static ≈ dynamic-null < homophilic. A per-step and a fixed permutation behave the same, so
+keep the per-step one (it is already implemented).
+
+A stronger null for later, the **replayed-network null**: run the beliefs on the homophilic run's own
+sequence $A(t)$ with the node labels permuted once. Topology, weights and their timing are then identical, and
+only the alignment with beliefs is broken. This needs $A$ at every step (detail mode) or two models
+stepped in lockstep.
+
+### A2. Tolerance with a split attention budget (your idea, made to work)
+
+Package: `tolerance=θ` with `budget="split"` (`tolerance` alone, with `budget="none"` or `"strength"`, is the
+ordinary tolerance rule, the "Sinkhorn budget" row of the table). The two-sided band and heterogeneous θ are not
+implemented.
+
+Each agent splits its fixed budget $s^0_i$ into a **dissent** part and an **agreement** part:
+
+1. A link whose target says "dissimilar" ($T < \tfrac12$) is **kept unchanged** while both partners' dissent
+   shares $o_i = \sum_k A_{ik}[T_{ik} < \tfrac12]/s_i$ are ≤ θ. Only above θ does it decay (and get cut below
+   w_min). Too much negative influence → cut.
+2. Similar links and new candidates grow towards T as now. The agent keeps looking for new contacts.
+3. After the pass, only the **similar** links are rescaled (symmetric Sinkhorn on that sub-matrix) so that
+   each row sums to $s^0_i - D_i$, where $D_i$ is the dissent weight. Too much positive influence can't build
+   up: new friends compete with old friends, not with the dissenters.
+
+The prototype shows why step 3 is needed. With the ordinary Sinkhorn over all links, the kept dissenting ties are
+diluted as similar ties accumulate, and the rule has no effect (row "tolerance θ = 0.3 + Sinkhorn budget").
+
+What it gives: θ is one interpretable parameter ("how much disagreement an agent tolerates in its attention").
+θ → 0 gives back the segregated budget run, and large θ approaches the static network. With θ = 0.3, 18 % of
+link weight stays cross-camp (less than 30 %, because agents also assimilate across the kept ties), and
+resilience comes back. Under pressure, an agent that complies keeps up to θ of ties to its old camp, which is the
+mechanism that makes a temporary change (resilience) possible.
+
+Extensions:
+* **Two-sided band** $[\theta_{lo}, \theta_{hi}]$: below $\theta_{lo}$ the agent actively accepts dissimilar
+  candidates (novelty seeking, so echo chambers become uncomfortable).
+* **Heterogeneous θ** (per-agent `(N,)`, which the package already supports for agent parameters), to link
+  tolerance to compliance and resistance at the individual level.
+
+Open points: θ is checked on the turn of the first agent of a pair, against both shares. In the package the shares
+are taken once at the start of the pass and not updated during an agent's own turn (a deliberate choice, see
+[adaptive-network.md](adaptive-network.md) §2.3a and `_rewire`). The two-compartment budget is not exact when a tie
+changes class during the pass: the package classifies dissent after the pass from `seen` (`_dissent_mask` in
+`AdaptiveNetwork.update`), so the row sums can miss the target (see the warning note above).
+
+### A3. Structural floor (two-layer network)
+
+Package: `floor=f` (with `budget="strength"` for the row of the table).
+
+The initial ER ties are "structural" (family, work) and never fall below a floor (0.2 in the prototype). The ties
+an agent acquires follow the current rule. It is simple, adds one parameter, and keeps a mild cross-camp
+pull (0.07). It is weaker than A2 at the same complexity, but easy to explain and to defend empirically.
+
+### A4. Link costs instead of free growth
+
+Package: `cost=c`, the drift towards $T(\delta) - c$, together with `w_min` (any float, `-inf` switches the cut-off
+off). The degree-cap (slots) form is not implemented.
+
+Replace the unlimited growth of `budget="none"` with a maintenance cost: every link drifts towards
+$T(\delta) - c$, or there is a degree cap ("slots", in the style of Holme & Newman 2006: a dissimilar tie is
+*rewired* to a similar candidate instead of a new one being added). This keeps density near its initial value,
+gives local structure beyond "two cliques", and removes the strength confound in P2 without the uncapped
+Sinkhorn weights (P7).
+
+### A5. Separate the timescales
+
+Package: `phi` and `rewire_until` (a sweep factor, no new code).
+
+* Lower φ (0.005–0.01), so sorting is still incomplete at t = 100. Then the network state at the pressure
+  onset becomes a variable rather than a constant.
+* Run each setting with `rewire_until = 101` and with `None`. The difference is the effect of the network
+  *reacting* to the pressure (agents who comply lose their old camp).
+
+### A6. A richer similarity measure (P5)
+
+Not implemented; `d` and `sigma` still act on the focal belief only.
+
+With extreme focal beliefs δ is binary, so d and σ hardly matter. Options: compute the similarity over all M
+beliefs, over the belief networks (Ω distance), or over a moving average of $x_{foc}$. Each is still
+cheap at N = 100.
+
+### A7. Signed ties (negative influence), if that is what "a link turns negative" means
+
+**Rejected.** The original model has no negative ties (weights are in [0, 1]), so signed ties would not extend the
+model but replace its social term. Not implemented, and not planned.
+
+Letting $A_{ik} < 0$ turns the social term into repulsion: an agent lowers its dissonance by *disagreeing* with
+a negative tie. This is a known polarisation mechanism (Flache & Macy 2011, Baldassarri & Bearman 2007), but it
+changes the social term of the paper's eq. 1 and produces polarisation by construction. That makes it a different
+research question from "does homophilic rewiring create resistance".
+
+### A8. Measurement fixes
+
+Partly in `anb.analysis.adaptive` (the consensus and unsettled runs are listed apart, the table and figures take
+the comparisons of §2); the per-step scalars and the summary at simulation time are not implemented.
+
+* Report runs in global consensus, and runs still unsettled in 91–100, separately (or exclude them) before
+  computing response shares (P6).
+* Add block-level outcomes: the share of a camp that flips, and the camp size versus $s/\rho$.
+* Record `cross_share`, `soc_homophily` and the density at every step as cheap scalars, or add snapshot times
+  10/20/50 (P8).
+* Write a per-run summary at simulation time, so analyses don't re-read 44 GB of `.npz`.
+
+## 5. Suggested next sweep
+
+On the base cell plus μ ∈ {0.01, 0.1}, s ∈ {0, 2, 4, 8}, 100 seeds:
+
+| Factor | Levels |
+|---|---|
+| network rule | budget (current), tolerance + split budget θ ∈ {0.1, 0.2, 0.3, 0.5}, floor 0.2 + budget |
+| null | per-step null **with budget** for each rule family |
+| φ | 0.01, 0.05 |
+| `rewire_until` | None, 101 |
+
+Drop `budget="none"` from the main analysis (keep it as a documented densification extreme). A2 is implemented in
+`anb/networks.py` (`budget="split"` + `tolerance=θ`, tests in §6 of the design doc); the prototype numbers above
+should still be confirmed on more cells.
+
+## 6. Reproduce
+
+Run the sweeps with the package: one `ModelSpec` per cell, with `AdaptiveNetwork` and its parameters in
+`network_kwargs`, and `Testbed(spec, config).save_ensemble(seeds, out_dir, n_jobs=…)` (the quick start in
+[README.md](README.md), `notebooks/testbed.ipynb`). Each run writes its CSV and the `.npz` of adjacency snapshots,
+named by the parameters. Then analyse the folder against a folder of static runs of the same setup:
+
+```bash
+conda activate anb
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --hsoc mean --jobs 4
+```
+
+* `--baseline` is the static folder. Without it the adaptive items are skipped.
+* `--hsoc mean` is for baselines from before `SocialEnergy` summed, such as `simOut_new_model`. Baselines made
+  with the current package use the default `--hsoc sum`.
+* `--jobs` is the number of workers that read the runs (I/O bound; fewer on an HDD, the first extraction took ~40 min).
+  The extracts are cached in `figs/cache`, so later calls are fast.
+* The frozen PNGs in `docu/img/adaptive-analysis/` map to `adaptive_responses` (responses_base.png) and
+  `adaptive_pull` (field_vs_response.png); the package writes them into the output folder under its own names.
+* `--figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable` picks the adaptive items only; see
+  [analysis-package.md](analysis-package.md) for the items, the variant names and the comparisons.
+
+Approximations: the static runs' social field and cross share are reconstructed from `Hsoc` and `n_nbs` (exact for
+$x_{foc} = \pm1$, NaN for $x_{foc} = 0$). The network numbers at t = 1 use the beliefs at t = 0.
