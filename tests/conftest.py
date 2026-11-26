@@ -58,3 +58,18 @@ def _git_status() -> list[str]:
     out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=old_scripts.REPO,
                          capture_output=True, text=True, check=True)
     return out.stdout.splitlines()
+
+
+@pytest.fixture(scope="session")
+def adaptive_dirs(tmp_path_factory) -> tuple[Path, Path]:
+    """The adaptive-network folder and its static baseline folder of `sim_folder.build_adaptive`, built once. Read-only.
+
+    Built in a fresh interpreter with the JIT on under `NUMBA_DISABLE_JIT=1`, as `sim_dir`.
+    """
+    out_dir = tmp_path_factory.mktemp("adaptive_sim")
+    if os.environ.get("NUMBA_DISABLE_JIT") == "1":
+        env = {k: v for k, v in os.environ.items() if k != "NUMBA_DISABLE_JIT"}
+        subprocess.run([sys.executable, sim_folder.__file__, str(out_dir), "adaptive"], env=env, check=True)
+    else:
+        sim_folder.build_adaptive(out_dir)
+    return out_dir / "main", out_dir / "baseline"

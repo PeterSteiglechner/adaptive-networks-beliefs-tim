@@ -44,7 +44,7 @@ The [reference](#reference) at the end lists every function's signature.
 - `lam, n_events, M, N, tau`;
 - `detailed`;
 - in a folder with adaptive-network runs only: `phi, d, sigma, K, q, budget, null, w_min, discovery,
-  rewire_until`, appended after `path`. They are cell dimensions like the others. Runs without the adaptive
+  rewire_until, tolerance, floor, cost`, appended after `path`. They are cell dimensions like the others. Runs without the adaptive
   suffixes (static networks, or φ = 0) have `phi = 0`, the defaults and `rewire_until = -1` (no gate).
 
 When a suffix is absent, the default applies: M = 10, N = 100, τ = 1, λ = 0, one event. Files the parser
@@ -74,9 +74,11 @@ The package writes the `_M{M:.2f}`, `_N{N:.2f}` and `_tau{tau:.2f}` suffixes onl
 
 Adaptive-network runs (φ > 0) add `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}` after all the other suffixes (after
 `_lambda…`, before `_detailed`), then `_budget` for `budget="strength"` and `_null` for `null=True`. `w_min`,
-`discovery` and `rewire_until` add `_wmin{.3f}`, `_dense` and `_rewire{int}` only when they differ from their
-defaults (0.01, `"sampled"`, none). With φ = 0, or a static network, no suffix is written. `Baseline` has the same
-fields (`phi=0.0` by default, which selects the static runs), so `runs(index, Baseline(phi=0.05, budget="strength"))`
+`discovery`, `rewire_until`, `tolerance`, `floor` and `cost` add `_wmin{.3f}`, `_dense`, `_rewire{int}`, `_tol{.2f}`,
+`_floor{.2f}` and `_cost{.3f}` only when they differ from their defaults (0.01, `"sampled"`, none, none, 0, 0). With
+φ = 0, or a static network, no suffix is written. `Baseline` has the same
+fields (`phi=0.0` by default, which selects the static runs; `tolerance=None` is no tolerance), so a base with the
+defaults of `tolerance`, `floor` and `cost` selects only the runs that have them, never a pooled cell, so `runs(index, Baseline(phi=0.05, budget="strength"))`
 finds one adaptive cell, and every existing figure takes its `base` to compare per φ without new code. For a
 static base only `phi = 0` is matched.
 
@@ -161,7 +163,8 @@ Tables 3 and A5 are row fragments (no `tabular` environment), as the old output 
 
 ```python
 make_all(sim_dir, out_dir, *, base=PAPER, formats=("png",), figs=None, tables=True, mus=(0.0, 0.005, 0.05),
-         min_seeds=1, strict=False, loader=None, index=None) -> dict[str, list[Path] | str]
+         min_seeds=1, strict=False, loader=None, index=None, baseline=None, hsoc="sum",
+         n_jobs=1) -> dict[str, list[Path] | str]
 ```
 
 It indexes `sim_dir` once and attempts, for `base`, in this order:
@@ -170,7 +173,11 @@ It indexes `sim_dir` once and attempts, for `base`, in this order:
 - `fig4`, `fig5` and `figA4` for each μ in `mus`;
 - `fig6`, `figA7`, `figA8`;
 - with `tables`: for each μ in `mus`, `table3` for each s > 0 that has runs of the base at that μ (one with fewer
-  than `min_seeds` is skipped, with that reason), then `tableA5`, `tableA6`, `tableA7`.
+  than `min_seeds` is skipped, with that reason), then `tableA5`, `tableA6`, `tableA7`;
+- the [adaptive analysis](#adaptive-network-analysis), when `baseline` is given or `sim_dir` has adaptive-network runs:
+  `adaptiveResponses` and `adaptivePull` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
+  `tables`) after its tables. Without a `baseline` folder they are skipped (`FigureNotApplicable`); a folder of
+  the paper's runs only gets no adaptive items at all.
 
 Each item gets the defaults of its function (plus `min_seeds` where it takes one). Figures are saved in `formats`
 (then closed), tables to `out_dir/tables/`. The report maps each item's **key** to what happened:
@@ -205,8 +212,64 @@ table is written, and that only Fig. A1/A2 (no detailed static runs) and Fig. A8
 | `--mus 0,0.005` | `mus` (default `0.0,0.005,0.05`) |
 | `--min-seeds N` | `min_seeds` (default 1) |
 | `--base FIELD=VALUE …` | `base`: the `Baseline` fields that differ from the paper's, e.g. `--base link_prob=0.2 M=15` |
+| `--baseline FOLDER` | `baseline`: the static runs for the adaptive items (they are skipped without it) |
+| `--hsoc {sum,mean}` | `hsoc`: the form of `Hsoc` the static baseline recorded (default `sum`). Use `mean` for baseline folders from before `SocialEnergy` summed, e.g. `simOut_new_model`; with `sum` their field is off by the degree |
+| `--jobs N` | `n_jobs`: workers reading the adaptive runs (default 1) |
 | `--no-tables` | `tables=False` |
 | `--strict` | `strict=True` |
+
+## Adaptive network analysis
+
+`anb.analysis.adaptive` (exported from `anb.analysis`) analyses a sweep of `AdaptiveNetwork` runs (`phi > 0`, each
+with its `.npz` of adjacency snapshots) against a **baseline** folder of static runs of the same setup. It ports
+`analyse_adaptive_extract.py` and `analyse_adaptive_network.py`, which stay as loose scripts for now. Background and
+results: [adaptive-network-analysis.md](adaptive-network-analysis.md).
+
+```bash
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable
+```
+
+- **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
+  rule `homophilic` (no budget), `strength` or `split`, then the non-default settings joined with `·`: `tol{θ}`,
+  `floor{f}`, `cost{c}`, then `phi`, `d`, `sig`, `K`, `q`, `wmin`, `dense`, `rewire{t}` when they differ from
+  `ADAPTIVE_DEFAULTS`, then `null` (the permutation null): `split·tol0.3·null`. `tolerance`, `floor` and `cost` are read
+  with their defaults when an index lacks the columns. New rules need no code change.
+- **`extract(sim_dir)`** reads every ensemble run once: a row per run (`runs`) and a row per misaligned agent
+  (`agents`), see the reference. Belief statistics are at t = 0 / 100 / 200 and network statistics from the
+  snapshots at t = 0 / 1 / 100 / 200. Static runs have no snapshots, so their strength and density are the degrees
+  (weight 1 per link) and their social field ρ Σ A x is rebuilt from `Hsoc` (exact for x = ±1, NaN for x = 0).
+  `hsoc="sum"` (default) is the form `SocialEnergy` records now, `"mean"` the older neighbour mean of the first
+  sweeps. `n_jobs` reads in parallel (joblib, I/O-bound).
+- **The cache.** With `cache_dir` (`make_all` uses `out_dir/cache/`), a folder's extract is one pickle, keyed by the
+  folder and a fingerprint of the names, sizes and mtimes of its CSVs and `.npz` files (and `hsoc`). It is reused
+  while that is unchanged and replaced when a file changes.
+- **`adaptive_runs(sim_dir, baseline=...)`** joins both folders, keeps the runs of `base`'s setup (`link_prob`,
+  `beta`, `rho`, `lam`, `n_events`, `M`, `N`, `tau`; the BN cell, the pressure and the adaptive parameters stay
+  free) and adds the flags and shares of `flag_runs` and `cell` (the BN config's name). It gives `None` with a
+  `FigureNotApplicable` without a baseline folder, without adaptive runs in `sim_dir` or without static ones in the
+  baseline, and when the base's BN cell has no adaptive-network or no static runs. A folder given as both `sim_dir`
+  and `baseline` counts its runs once. The output names carry the base's suffix including the BN cell fields. The four items below take its keyword arguments.
+- **Consensus and unsettled runs.** A run is in `consensus` when its focal majority share at t = 100 is at least
+  `consensus` (default 0.95). It is `unsettled` when at least `unsettled` (default 1) agents' focal sign differs
+  between the window mean at t = 95.5 and t = 100 (`unsettled_agents`). *The ensemble CSVs don't store t = 91–100*:
+  they hold t = 0, 100, 200 and the window means, so the spec's t = 91 against t = 100 comparison uses the mean of
+  t = 91–100 as its first point, and a change the mean doesn't show is missed. (The `.npz` has the adjacency at
+  t = 91–100, but not the beliefs; detailed runs aren't read.) The response shares (`compliant_sh`, `resilient_sh`,
+  `resistant_sh`, `changed_sh`) are NaN for these runs and for runs without a misaligned agent, so they are the means
+  of the remaining runs; the response table counts all three next to them.
+- **`compare(a, b, column)`** is Mann–Whitney (two-sided) per group of `by` (default `cell`, `s`), with Cliff's
+  δ = 2U/(n_a n_b) − 1 (positive when `a` is larger) and Holm's correction over the groups. **`default_comparisons`**
+  runs it for each variant against `static`, each rule against its matched `·null`, and each `split` rule against
+  `strength`, on the response shares (s ≥ 1) and the cross-camp share, consensus and extremity at t = 100.
+- **Items** (all return `None` with a `FigureNotApplicable` as `adaptive_runs` does; the name is followed by the base
+  suffix): `adaptive_state` (`adaptive_state.tex`, the state at t = 100 of the base cell at each variant's own lowest pressure:
+  cross-camp weight share, strength, density, components, assortativity, extremity, consensus, H_soc, maximum
+  weight; mean ± sd per variant), `adaptive_response_table` (`adaptive_responses_table.tex`: per variant and
+  s > 0 the runs, consensus runs, unsettled runs, runs used and the mean shares), `adaptive_responses` (the
+  three shares over s with 95 % intervals) and `adaptive_pull` (the social pull at t = 100 of the misaligned agents,
+  and the cross-camp share). The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
+  `static` first. `adaptive_pull` takes each variant's lowest pressure (above 0 for the agents), so a variant
+  without the global lowest one is still shown.
 
 ## Summaries
 
@@ -325,6 +388,9 @@ class Baseline:  # frozen dataclass; PAPER = Baseline()
     w_min: float = 0.01
     discovery: str = "sampled"
     rewire_until: int = -1
+    tolerance: float | None = None
+    floor: float = 0.0
+    cost: float = 0.0
     def config(self, name) -> Baseline: ...  # with the BN fields of CONFIGS[name]
     def rounded(self) -> dict: ...  # the fields as file names write them
     def suffix(self, ignore=()) -> str: ...  # the name suffix: tokens of the fields that differ from PAPER, then the adaptive suffix
@@ -430,9 +496,29 @@ def figA7(sim_dir, *, base=PAPER, seed=99, s=4, mus=(0.0, 0.005, 0.2), loader=No
 def figA8(sim_dir, *, base=PAPER, rows=None, seeds=None, min_seeds=1, loader=None,
           index=None) -> FigureResult | None: ...
 
+# Adaptive network analysis (adaptive)
+def variant_label(params) -> str: ...  # "static", or e.g. "split·tol0.3·null"
+class Extract(tuple):  # NamedTuple: runs (one row per run), agents (one row per misaligned agent)
+    ...
+def extract(sim_dir, *, cache_dir=None, index=None, hsoc="sum", n_jobs=1) -> Extract: ...
+def flag_runs(runs, *, consensus=CONSENSUS, unsettled=UNSETTLED) -> pd.DataFrame: ...  # + consensus, unsettled, *_sh
+def adaptive_runs(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                  n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED, item="adaptive analysis") -> Extract | None: ...
+def compare(a, b, column, *, by=("cell", "s"), min_runs=5) -> pd.DataFrame: ...  # Mann-Whitney, Cliff's delta, Holm
+def default_comparisons(runs, *, columns=None, by=("cell", "s"), min_runs=5) -> pd.DataFrame: ...
+def adaptive_state(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                   n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> LatexTable | None: ...
+def adaptive_response_table(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                            n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> LatexTable | None: ...
+def adaptive_responses(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                       n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+def adaptive_pull(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                  n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+
 # Everything (runner)
 def make_all(sim_dir, out_dir, *, base=PAPER, formats=("png",), figs=None, tables=True, mus=(0.0, 0.005, 0.05),
-             min_seeds=1, strict=False, loader=None, index=None) -> dict[str, list[Path] | str]: ...
+             min_seeds=1, strict=False, loader=None, index=None, baseline=None,
+             hsoc="sum", n_jobs=1) -> dict[str, list[Path] | str]: ...
 def format_report(report, out_dir=None) -> str: ...
 ```
 

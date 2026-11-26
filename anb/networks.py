@@ -62,7 +62,7 @@ class AdaptiveNetwork(Network):
     """
 
     DISCOVERY = ("sampled", "dense")
-    BUDGET = ("none", "strength")
+    BUDGET = ("none", "strength", "split")
 
     def __init__(
         self,
@@ -78,6 +78,9 @@ class AdaptiveNetwork(Network):
         budget: str = "none",
         null: bool = False,
         rewire_until: int | None = None,
+        tolerance: float | None = None,
+        floor: float = 0.0,
+        cost: float = 0.0,
     ):
         adjacency = np.asarray(adjacency, dtype=float)  # the kernel writes in place; int/bool would truncate
         super().__init__(adjacency)
@@ -85,8 +88,8 @@ class AdaptiveNetwork(Network):
             raise ValueError(f"phi must be in [0, 1], got {phi}")
         if sigma < 0:
             raise ValueError(f"sigma must be >= 0, got {sigma}")
-        if w_min < 0:
-            raise ValueError(f"w_min must be >= 0, got {w_min}")
+        if np.ndim(w_min) != 0 or np.isnan(w_min) or w_min == np.inf:
+            raise ValueError(f"w_min must be a single finite number or -inf, got {w_min}")
         if discovery not in self.DISCOVERY:
             raise ValueError(f"discovery must be one of {self.DISCOVERY}, got {discovery!r}")
         if budget not in self.BUDGET:
@@ -99,12 +102,26 @@ class AdaptiveNetwork(Network):
             raise ValueError(f"K must be an integer >= 0, got {K}")
         if not 0 <= q <= 1:
             raise ValueError(f"q must be in [0, 1], got {q}")
+        for name, value in (("tolerance", tolerance), ("floor", floor), ("cost", cost)):
+            if np.ndim(value) != 0:
+                raise ValueError(f"{name} must be a single number (per-agent values are not supported), got {value}")
+        if tolerance is not None and not 0 <= tolerance <= 1:
+            raise ValueError(f"tolerance must be None or in [0, 1], got {tolerance}")
+        if not 0 <= floor <= 1:
+            raise ValueError(f"floor must be in [0, 1], got {floor}")
+        if not 0 <= cost < 1:
+            raise ValueError(f"cost must be in [0, 1), got {cost}")
+        if budget == "split" and tolerance is None:
+            raise ValueError('budget="split" needs a tolerance (the dissent shares it protects)')
         self.link_prob = link_prob
         self.phi, self.d, self.sigma, self.w_min = phi, d, sigma, w_min
         self.discovery, self.K, self.q = discovery, int(K), q
         self.budget, self.null = budget, bool(null)
         self.rewire_until = None if rewire_until is None else int(rewire_until)
         self.s0 = adjacency.sum(axis=1)
+        self.tolerance = None if tolerance is None else float(tolerance)
+        self.floor, self.cost = float(floor), float(cost)
+        self.structural = adjacency > 0  # the initial links; the floor protects exactly these
 
     @classmethod
     def build(cls, n_agents, rng, link_prob, **kwargs):
@@ -115,40 +132,49 @@ class AdaptiveNetwork(Network):
     def update(self, state, t, rng):
         if self.phi == 0 or (self.rewire_until is not None and t >= self.rewire_until):
             return
-        _rewire(
+        seen = _rewire(
             self.adjacency, state.focal_beliefs(), self.phi, self.d, self.sigma, self.w_min, self.null,
-            self.discovery == "dense", self.K, self.q, rng,
+            self.discovery == "dense", self.K, self.q,
+            -1.0 if self.tolerance is None else self.tolerance, self.floor, self.cost, self.structural, rng,
         )
         if self.budget == "strength":
-            _sinkhorn_to_strength(self.adjacency, self.s0)
+            _sinkhorn_scale(self.adjacency, self.s0, self.adjacency > 0)
+        elif self.budget == "split":
+            dissent = _dissent_mask(self.adjacency, seen, self.d, self.sigma)
+            held = (self.adjacency * dissent).sum(axis=1)
+            _sinkhorn_scale(self.adjacency, self.s0 - held, (self.adjacency > 0) & ~dissent)
 
 
-def _sinkhorn_to_strength(adjacency, s0, iterations=20, tol=1e-3):
-    """Symmetric Sinkhorn scaling A <- D A D, D = diag(sqrt(s0 / s)), in place, until row sums are near `s0`.
+def _sinkhorn_scale(adjacency, target, mask, iterations=20, tol=1e-3):
+    """Symmetric Sinkhorn scaling of the links in `mask`, in place: A <- D A D on those entries, D = diag(sqrt(r / s)),
+    until their row sums `s` are near `target` `r`. Links outside `mask` are left as they are.
 
-    Agents with strength 0 are skipped (factor 1), as are agents whose `s0` is 0 (they have no budget to hold,
-    and scaling them to 0 would keep them isolated for good). No weight cap, so A stays symmetric with a zero
-    diagonal and weights may exceed 1. Stops early once every scalable agent is within `tol` (relative). If the budget is still
-    more than 1% off after `iterations` steps (unreachable on the current support), it emits a RuntimeWarning.
+    Rows with `target <= 0` (no budget to hold; scaling them to 0 would keep them isolated for good) or without
+    masked weight (`s = 0`) are skipped (factor 1). No weight cap, so A stays symmetric with a zero
+    diagonal and weights may exceed 1. Stops early once every scalable row is within `tol` (relative). If the budget is
+    still more than 1% off after `iterations` steps (unreachable on the current support), it emits a RuntimeWarning.
     """
-    scalable = s0 > 0
+    scalable = target > 0
+    work = np.where(mask, adjacency, 0.0)
     for _ in range(iterations):
-        s = adjacency.sum(axis=1)
+        s = work.sum(axis=1)
         active = scalable & (s > 0)
-        if not active.any() or np.all(np.abs(s[active] - s0[active]) <= tol * s0[active]):
-            return
+        if not active.any() or np.all(np.abs(s[active] - target[active]) <= tol * target[active]):
+            break
         factor = np.ones_like(s)
-        factor[active] = np.sqrt(s0[active] / s[active])
-        adjacency *= np.outer(factor, factor)  # one product per entry, so A stays exactly symmetric
-    s = adjacency.sum(axis=1)
-    active = scalable & (s > 0)
-    worst = np.max(np.abs(s[active] - s0[active]) / s0[active]) if active.any() else 0.0
-    if worst > 0.01:
-        warnings.warn(
-            f"strength budget not met after {iterations} scaling steps (worst row sum {worst:.1%} off s0); "
-            "the current support cannot hold it (e.g. a dyad with different s0)",
-            RuntimeWarning, stacklevel=2,
-        )
+        factor[active] = np.sqrt(target[active] / s[active])
+        work *= np.outer(factor, factor)  # one product per entry, so A stays exactly symmetric
+    else:
+        s = work.sum(axis=1)
+        active = scalable & (s > 0)
+        worst = np.max(np.abs(s[active] - target[active]) / target[active]) if active.any() else 0.0
+        if worst > 0.01:
+            warnings.warn(
+                f"budget not met after {iterations} scaling steps (worst row sum {worst:.1%} off its target); "
+                "the current support cannot hold it (e.g. a dyad with different s0)",
+                RuntimeWarning, stacklevel=2,
+            )
+    adjacency[mask] = work[mask]
 
 
 @njit(cache=True)
@@ -170,32 +196,64 @@ def _draw_weighted(weights, rng):
 
 
 @njit(cache=True)
-def _drift(adjacency, i, k, seen, phi, d, sigma, w_min):
-    """Move the pair (i, k) symmetrically by fraction `phi` towards T(delta); cut it if it ends below `w_min` and
-    either decreased or has a target below `w_min` (such a link could only ever be a tiny permanent one)."""
-    delta = abs(seen[i] - seen[k])
+def _similarity(delta, d, sigma):
+    """T(delta): 1 / (1 + exp((delta - d) / sigma)), the hard step for sigma = 0."""
     if sigma == 0.0:
-        target = 1.0 if delta < d else 0.0
-    else:
-        target = 1.0 / (1.0 + np.exp(min((delta - d) / sigma, 700.0)))
+        return 1.0 if delta < d else 0.0
+    return 1.0 / (1.0 + np.exp(min((delta - d) / sigma, 700.0)))
+
+
+@njit(cache=True)
+def _dissent_mask(adjacency, seen, d, sigma):
+    """`(n, n)` bool: the existing links (weight > 0) whose similarity T of the `seen` beliefs is below 1/2."""
+    n = adjacency.shape[0]
+    out = np.zeros((n, n), dtype=np.bool_)
+    for i in range(n):
+        for k in range(n):
+            if adjacency[i, k] > 0.0 and _similarity(abs(seen[i] - seen[k]), d, sigma) < 0.5:
+                out[i, k] = True
+    return out
+
+
+@njit(cache=True)
+def _drift(adjacency, i, k, seen, phi, d, sigma, w_min, tolerance, shares, floor, cost, structural):
+    """Move the pair (i, k) symmetrically by fraction `phi` towards T'(delta) = max(T(delta) - cost, 0); cut it if it
+    ends below `w_min` and either decreased or has a target below `w_min` (such a link could only ever be a tiny
+    permanent one).
+
+    With `tolerance >= 0`, an existing link with T < 1/2 is left alone while both dissent `shares` are <= `tolerance`.
+    With `floor > 0`, a `structural` pair ends at `max(new, floor)` and is never cut.
+    """
+    sim = _similarity(abs(seen[i] - seen[k]), d, sigma)
     old = adjacency[i, k]
+    if tolerance >= 0.0 and old > 0.0 and sim < 0.5 and shares[i] <= tolerance and shares[k] <= tolerance:
+        return
+    target = max(sim - cost, 0.0) if cost > 0.0 else sim
     new = old + phi * (target - old)
-    if new < w_min and (new < old or target < w_min):
+    if floor > 0.0 and structural[i, k]:
+        new = max(new, floor)
+    elif new < w_min and (new < old or target < w_min):
         new = 0.0
     adjacency[i, k] = new
     adjacency[k, i] = new
 
 
 @njit(cache=True)
-def _rewire(adjacency, focal, phi, d, sigma, w_min, null, dense, K, q, rng):
-    """The rewiring pass on plain arrays, in place on `adjacency`. Runs as plain Python without JIT.
+def _rewire(adjacency, focal, phi, d, sigma, w_min, null, dense, K, q, tolerance, floor, cost, structural, rng):
+    """The rewiring pass on plain arrays, in place on `adjacency`; returns the beliefs the pass saw. Runs as plain
+    Python without JIT.
 
     Agents take turns in a fresh random order and see the changes made earlier in the pass. Every pair is updated
     at most once, on the turn of whichever agent comes first. Under `null` the distances come from one random
     permutation of `focal` (drawn after the order). A pair drifts symmetrically by fraction `phi` towards
-    T(delta) = 1 / (1 + exp((delta - d) / sigma)), the hard step for sigma = 0. A link now below `w_min` is set to
-    0 if it decreased or if its target T is below `w_min`. Only a link heading for T >= `w_min` may grow below
+    T'(delta) = max(T(delta) - cost, 0), T(delta) = 1 / (1 + exp((delta - d) / sigma)), the hard step for sigma = 0.
+    A link now below `w_min` is set to 0 if it decreased or if its target T' is below `w_min`
+    (never for `w_min <= 0`). Only a link heading for T' >= `w_min` may grow below
     `w_min`. Under `null` T is the one from the permuted beliefs, the same the drift used.
+
+    `tolerance` (-1 for none): an agent's dissent share is its weight on links with T < 1/2 over its strength, taken
+    once at the start of the pass; such a link is skipped while both partners' shares are <= `tolerance`.
+    `floor` (0 for none) and the boolean matrix `structural`: see `_drift`.
 
     `dense`: an agent considers every other agent. Otherwise its current neighbours plus `K` candidates, each a
     friend of a friend with probability `q` (a friend j ~ A[i, j], then k ~ A[j, k]) or else a uniform stranger.
@@ -205,6 +263,13 @@ def _rewire(adjacency, focal, phi, d, sigma, w_min, null, dense, K, q, rng):
     n = adjacency.shape[0]
     order = rng.permutation(n)
     seen = focal[rng.permutation(n)] if null else focal
+    shares = np.zeros(n)
+    if tolerance >= 0.0:
+        dissent = _dissent_mask(adjacency, seen, d, sigma)
+        for i in range(n):
+            total = adjacency[i].sum()
+            if total > 0.0:
+                shares[i] = (adjacency[i] * dissent[i]).sum() / total
     done = np.zeros((n, n), dtype=np.bool_)
     cand = np.empty(K, dtype=np.int64)
     for i in order:
@@ -214,7 +279,7 @@ def _rewire(adjacency, focal, phi, d, sigma, w_min, null, dense, K, q, rng):
                     continue
                 done[i, k] = True
                 done[k, i] = True
-                _drift(adjacency, i, k, seen, phi, d, sigma, w_min)
+                _drift(adjacency, i, k, seen, phi, d, sigma, w_min, tolerance, shares, floor, cost, structural)
             continue
         for c in range(K):
             k = -1
@@ -231,11 +296,12 @@ def _rewire(adjacency, focal, phi, d, sigma, w_min, null, dense, K, q, rng):
             if adjacency[i, k] > 0.0 and k != i and not done[i, k]:
                 done[i, k] = True
                 done[k, i] = True
-                _drift(adjacency, i, k, seen, phi, d, sigma, w_min)
+                _drift(adjacency, i, k, seen, phi, d, sigma, w_min, tolerance, shares, floor, cost, structural)
         for c in range(K):
             k = cand[c]
             if k < 0 or k == i or done[i, k]:
                 continue
             done[i, k] = True
             done[k, i] = True
-            _drift(adjacency, i, k, seen, phi, d, sigma, w_min)
+            _drift(adjacency, i, k, seen, phi, d, sigma, w_min, tolerance, shares, floor, cost, structural)
+    return seen

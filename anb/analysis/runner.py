@@ -9,6 +9,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
+from .adaptive import adaptive_pull, adaptive_response_table, adaptive_responses, adaptive_state
 from .bnmetrics import fig4, fig5, figA4
 from .index import index_folder
 from .load import Loader
@@ -20,8 +21,9 @@ from .social import fig6, figA7
 from .tables import table3, tableA5, tableA6, tableA7
 from .timeseries import fig2
 
-FIGURES = ("fig2", "fig3", "figA3", "fig4", "fig5", "figA4", "fig6", "figA7", "figA8")
-TABLES = ("table3", "tableA5", "tableA6", "tableA7")
+FIGURES = ("fig2", "fig3", "figA3", "fig4", "fig5", "figA4", "fig6", "figA7", "figA8", "adaptiveResponses",
+           "adaptivePull")
+TABLES = ("table3", "tableA5", "tableA6", "tableA7", "adaptiveState", "adaptiveResponseTable")
 FIG2_CONFIGS = ("adaptive", "staticlow", "statichigh")  # Fig. 2, A1, A2
 MUS = (0.0, 0.005, 0.05)  # Fig. 4, A5, A6 (and their tables)
 
@@ -34,6 +36,7 @@ class _Item:
     func: Callable
     shown: dict = field(default_factory=dict)
     kwargs: dict = field(default_factory=dict)  # passed on, not in the key
+    adaptive: bool = False  # an item of the adaptive analysis: it gets `baseline`, `cache_dir`, … and no `loader`
 
     @property
     def key(self) -> str:
@@ -57,8 +60,10 @@ def _no_pressures(sim_dir, *, mu, **_):
                   stacklevel=2)
 
 
-def _items(index, base: Baseline, mus, min_seeds: int) -> list[_Item]:
+def _items(index, base: Baseline, mus, min_seeds: int, with_adaptive: bool = False) -> list[_Item]:
     """Every item `make_all` attempts, in report order: the figures, then the tables (`table3` per s > 0 present).
+
+    The adaptive items (`with_adaptive`) follow the figures and the tables of the paper's.
 
     A level with fewer than `min_seeds` runs is still an item, so that `table3` itself reports it as skipped and why.
     """
@@ -69,6 +74,9 @@ def _items(index, base: Baseline, mus, min_seeds: int) -> list[_Item]:
         items += [_Item(name, func, dict(mu=float(mu)), few) for name, func in (("fig4", fig4), ("fig5", fig5),
                                                                                   ("figA4", figA4))]
     items += [_Item("fig6", fig6, kwargs=few), _Item("figA7", figA7), _Item("figA8", figA8, kwargs=few)]
+    if with_adaptive:
+        items += [_Item("adaptiveResponses", adaptive_responses, adaptive=True),
+                  _Item("adaptivePull", adaptive_pull, adaptive=True)]
     for mu in mus:
         mu = float(mu)
         levels = sorted({_level(s) for s in runs(index, replace(base, mu=mu)).s if s > 0})
@@ -76,6 +84,9 @@ def _items(index, base: Baseline, mus, min_seeds: int) -> list[_Item]:
             [_Item("table3", _no_pressures, dict(mu=mu))]
         items += [_Item(name, func, dict(mu=mu), few) for name, func in (("tableA5", tableA5), ("tableA6", tableA6),
                                                                           ("tableA7", tableA7))]
+    if with_adaptive:
+        items += [_Item("adaptiveState", adaptive_state, adaptive=True),
+                  _Item("adaptiveResponseTable", adaptive_response_table, adaptive=True)]
     return items
 
 
@@ -92,7 +103,8 @@ def _chosen(items: list[_Item], figs, tables: bool) -> list[_Item]:
 
 
 def make_all(sim_dir, out_dir, *, base: Baseline = PAPER, formats=("png",), figs=None, tables=True, mus=MUS,
-             min_seeds=1, strict=False, loader=None, index=None) -> dict[str, list[Path] | str]:
+             min_seeds=1, strict=False, loader=None, index=None, baseline=None,
+             hsoc="sum", n_jobs=1) -> dict[str, list[Path] | str]:
     """Make and save every applicable figure and table of `sim_dir`'s runs into `out_dir`; the report.
 
     Attempts `fig2` for the adaptive, static-low and static-high configs (Fig. 2, A1, A2), `fig3`, `figA3`, `fig4` /
@@ -105,17 +117,36 @@ def make_all(sim_dir, out_dir, *, base: Baseline = PAPER, formats=("png",), figs
     The report maps each item's key to its saved paths, `"skipped: <reason>"` (the `FigureNotApplicable` messages)
     or `"error: <message>"`, and is printed as a summary. Warnings are still emitted. An unexpected error in one
     item is warned about with its traceback (`FigureFailed`) and the other items still run; `strict=True` raises it.
+
+    The adaptive analysis (`anb.analysis.adaptive`: `adaptiveResponses`, `adaptivePull`, and with `tables`
+    `adaptiveState`, `adaptiveResponseTable`) is attempted when `baseline`, a folder of the static runs, is given or
+    `sim_dir` has adaptive-network runs (`phi > 0`); without `baseline` the items are then skipped. A folder of the
+    paper's runs only has no adaptive items in its report. Their extracts are cached in `out_dir/cache/` and read
+    with `n_jobs` workers; `hsoc` (`"sum"` or `"mean"`) is the form of the `Hsoc` column the static baseline recorded
+    (`"mean"` for folders from before the neighbour sum, e.g. `simOut_new_model`; see `adaptive.extract`); the `base` fixes their setup (link probability, β, ρ, M, N, τ) and BN cell.
     """
     formats = checked_formats(formats)
     out_dir = Path(out_dir)
     index = index_folder(sim_dir) if index is None else index
     loader = Loader(whole=True) if loader is None else loader
+    with_adaptive = baseline is not None or ("phi" in index.columns and bool((index.phi > 0).any()))
+    baseline_index = index_folder(baseline) if baseline is not None and with_adaptive and _wants_adaptive(figs, tables) \
+        else None
+    adaptive = dict(base=base, index=index, baseline=baseline, baseline_index=baseline_index,
+                    cache_dir=out_dir / "cache", hsoc=hsoc, n_jobs=n_jobs)
     report = {}
-    for item in _chosen(_items(index, base, mus, min_seeds), figs, tables):
+    for item in _chosen(_items(index, base, mus, min_seeds, with_adaptive), figs, tables):
+        kwargs = adaptive if item.adaptive else dict(base=base, loader=loader, index=index)
         report[item.key] = _attempt(item, sim_dir, out_dir, formats, strict,
-                                    dict(base=base, loader=loader, index=index, **item.shown, **item.kwargs))
+                                    {**kwargs, **item.shown, **item.kwargs})
     print(format_report(report, out_dir))
     return report
+
+
+def _wants_adaptive(figs, tables: bool) -> bool:
+    """Whether an adaptive item is asked for (so the baseline folder is worth indexing)."""
+    names = {"adaptiveResponses", "adaptivePull", *(("adaptiveState", "adaptiveResponseTable") if tables else ())}
+    return figs is None or bool(names & set([figs] if isinstance(figs, str) else figs))
 
 
 def _attempt(item: _Item, sim_dir, out_dir: Path, formats, strict: bool, kwargs) -> list[Path] | str:

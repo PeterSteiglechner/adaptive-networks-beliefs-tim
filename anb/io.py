@@ -14,7 +14,7 @@ FILENAME_ONLY_PARAMS = ("lam", "n_events", "M", "N", "tau")
 # The `AdaptiveNetwork` parameters (`network_kwargs`) with its defaults, in the order they are appended as columns.
 # A run is adaptive when any of them is in the parameters and `phi` (default 0.05) is not 0; only then are they named.
 ADAPTIVE_DEFAULTS = dict(phi=0.05, d=0.5, sigma=0.1, K=2, q=0.5, budget="none", null=False, w_min=0.01,
-                         discovery="sampled", rewire_until=None)
+                         discovery="sampled", rewire_until=None, tolerance=None, floor=0.0, cost=0.0)
 
 # Beliefs, agents and memory length of the paper's setup. `legacy_filename` writes `_M`/`_N`/`_tau` only for others.
 SIZE_DEFAULTS = {"M": 10, "N": 100, "tau": 1}
@@ -42,13 +42,24 @@ def _unformatted(v) -> str:
     return str(int(v)) if float(v).is_integer() else str(v)
 
 
+def _checked(v, places: int, name: str) -> str:
+    """`v` to `places` decimals, or `ValueError` when the name would parse back to a different value."""
+    if v == np.inf:
+        raise ValueError(f"{name}=inf has no filename (the name parser reads -inf, not inf)")
+    text = f"{float(v):.{places}f}"
+    if float(text) != v and not (np.isinf(v) and text.endswith("inf")):
+        raise ValueError(f"{name}={v} does not survive the {places}-decimal name (_{text}); use a rounder value")
+    return text
+
+
 def adaptive_suffix(params: dict) -> str:
     """The name suffix of the adaptive-network parameters in `params`, `""` when there are none or `phi` is 0.
 
-    `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` for `budget="strength"`, `_null` for `null=True`,
-    and `_wmin{.3f}`, `_dense`, `_rewire{int}` only for a non-default `w_min` (compared as rounded to 3 places, so the
-    name round-trips), `discovery`, `rewire_until`. `0 < phi < 0.005` has no distinct name and raises `ValueError`.
-    Missing parameters take the `AdaptiveNetwork` defaults.
+    `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` for `budget="strength"` (`_split` for `"split"`),
+    `_null` for `null=True`, and `_wmin{.3f}`, `_dense`, `_rewire{int}`, `_tol{.2f}`, `_floor{.2f}`, `_cost{.3f}`
+    only for a non-default `w_min` (compared as rounded to 3 places; values <= 0 and `-inf` are named too; `+inf` raises), `discovery`, `rewire_until`, `tolerance`, `floor`, `cost`. `0 < phi < 0.005` has no
+    distinct name and raises `ValueError`, as does any `w_min`, `tolerance`, `floor` or `cost` the name's
+    precision would change. Missing parameters take the `AdaptiveNetwork` defaults.
     """
     if not any(k in params for k in ADAPTIVE_DEFAULTS):
         return ""
@@ -61,11 +72,15 @@ def adaptive_suffix(params: dict) -> str:
     if round(a["phi"], 2) == 0:
         raise ValueError(f"phi={a['phi']} would be named _phi0.00, the name of a static run; use phi=0 or >= 0.005")
     out = f"_phi{a['phi']:.2f}_d{a['d']:.2f}_sig{a['sigma']:.2f}_K{int(a['K'])}_q{a['q']:.2f}"
-    out += "_budget" if a["budget"] == "strength" else ""
+    out += {"strength": "_budget", "split": "_split"}.get(a["budget"], "")
     out += "_null" if a["null"] else ""
-    out += f"_wmin{a['w_min']:.3f}" if round(a["w_min"], 3) != ADAPTIVE_DEFAULTS["w_min"] else ""
+    if round(a["w_min"], 3) != ADAPTIVE_DEFAULTS["w_min"]:  # rounds-to-default aliases the default (as before)
+        out += f"_wmin{_checked(a['w_min'], 3, 'w_min')}"
     out += "_dense" if a["discovery"] == "dense" else ""
     out += f"_rewire{int(a['rewire_until'])}" if a["rewire_until"] is not None else ""
+    out += f"_tol{_checked(a['tolerance'], 2, 'tolerance')}" if a["tolerance"] is not None else ""
+    out += f"_floor{_checked(a['floor'], 2, 'floor')}" if a["floor"] != 0 else ""
+    out += f"_cost{_checked(a['cost'], 3, 'cost')}" if a["cost"] != 0 else ""
     return out
 
 
@@ -127,8 +142,9 @@ _FILENAME = re.compile(
     r"_eps(?P<eps>[\d.]+)_mu(?P<mu>[\d.]+)(?P<fixed>_fixedBNat100)?_ext_strength(?P<ext_strength>[\d.]+)"
     r"_seed(?P<seed>\d+)(?:_M(?P<M>[\d.]+))?(?:_N(?P<N>[\d.]+))?(?:_tau(?P<tau>[\d.]+))?"
     r"(?P<events>_2events)?(?:_lambda(?P<lam>[\d.]+))?"
-    r"(?:_phi(?P<phi>[\d.]+)_d(?P<d>[\d.]+)_sig(?P<sigma>[\d.]+)_K(?P<K>\d+)_q(?P<q>[\d.]+)(?P<budget>_budget)?"
-    r"(?P<null>_null)?(?:_wmin(?P<w_min>[\d.]+))?(?P<dense>_dense)?(?:_rewire(?P<rewire_until>\d+))?)?(?:_detailed)?")
+    r"(?:_phi(?P<phi>[\d.]+)_d(?P<d>[\d.]+)_sig(?P<sigma>[\d.]+)_K(?P<K>\d+)_q(?P<q>[\d.]+)(?P<budget>_budget|_split)?"
+    r"(?P<null>_null)?(?:_wmin(?P<w_min>-?[\d.]+|-inf))?(?P<dense>_dense)?(?:_rewire(?P<rewire_until>\d+))?"
+    r"(?:_tol(?P<tolerance>[\d.]+))?(?:_floor(?P<floor>[\d.]+))?(?:_cost(?P<cost>[\d.]+))?)?(?:_detailed)?")
 
 
 def _stem(name) -> str:
@@ -161,7 +177,10 @@ def parse_filename(name) -> tuple[dict, int]:
     if g["phi"] is not None:
         w_min = ADAPTIVE_DEFAULTS["w_min"] if g["w_min"] is None else float(g["w_min"])
         cell.update(phi=float(g["phi"]), d=float(g["d"]), sigma=float(g["sigma"]), K=int(g["K"]), q=float(g["q"]),
-                    budget="strength" if g["budget"] else "none", null=g["null"] is not None, w_min=w_min,
+                    budget={None: "none", "_budget": "strength", "_split": "split"}[g["budget"]], null=g["null"] is not None,
+                    w_min=w_min, tolerance=None if g["tolerance"] is None else float(g["tolerance"]),
+                    floor=0.0 if g["floor"] is None else float(g["floor"]),
+                    cost=0.0 if g["cost"] is None else float(g["cost"]),
                     discovery="dense" if g["dense"] else "sampled",
                     rewire_until=None if g["rewire_until"] is None else int(g["rewire_until"]))
     return cell, int(g["seed"])
