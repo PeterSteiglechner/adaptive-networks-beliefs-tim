@@ -126,7 +126,7 @@ class SocialEnergy(Metric):
 
     name = "Hsoc"
 
-    def __init__(self, aggregate: str = "mean"):
+    def __init__(self, aggregate: str = "sum"):
         if aggregate not in ("mean", "sum"):
             raise ValueError(f"aggregate must be 'mean' or 'sum', got {aggregate!r}")
         self.aggregate = aggregate
