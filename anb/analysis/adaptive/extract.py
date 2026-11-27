@@ -1,4 +1,4 @@
-"""The single-time extract: one row per ensemble run and one per misaligned agent, cached per folder.
+"""The single-time extract: one row per ensemble run and one per agent, cached per folder.
 
 `adaptive_runs` joins the extracts of the adaptive folder and the static baseline in a base's setup (the static runs'
 network is `static_network.static_adjacency`: borrowed from an adaptive run's t = 0 snapshot, or rebuilt from the seed). The two names the tests patch, `extract` and `_extract_run`, are
@@ -19,7 +19,8 @@ from ..index import index_folder
 from ..select import CONFIG_FIELDS, PAPER, Baseline, FigureNotApplicable
 from .labels import STATIC, variant_label
 from .static_network import ADAPTIVE_COLUMNS, static_adjacency
-from .measures import CONSENSUS, MISALIGNED, UNSETTLED, _belief_stats, _net_stats, _snapshot, flag_runs
+from .measures import (CONSENSUS, MISALIGNED, UNSETTLED, _belief_stats, _net_stats, _snapshot, belief_frustration,
+                       flag_runs, isolated, local_homophily, strength, tertiles)
 
 _pkg = sys.modules[__package__]  # the subpackage, where a monkeypatched `extract` / `_extract_run` lives
 
@@ -30,7 +31,9 @@ COLUMNS = ["t", "id", "n_nbs", "Hsoc", "Hpers", "Hpersfoc", "x_focal", "complian
 RESPONSE_COLUMNS = ["compliant", "resilient", "resistant", "latecompliant", "persistPos", "nonpersistPos"]
 SNAPSHOTS = (0, 1, 100, 200)
 BEFORE, ONSET, T_END = 95.5, 100.0, 200.0
-CACHE_VERSION = 2  # 2: static runs carry their real network (static_network), not the degree approximations
+DURING = 145.5  # the window mean of t = 141-150: the ensemble CSV's only rows between t = 100 and t = 200
+AGENT_TIMES = {100: ONSET, 150: DURING, 200: T_END}  # the agent measures' times -> the CSV row their beliefs come from
+CACHE_VERSION = 3  # 3: every agent in the frame, its t = 100/150/200 measures; 2: static runs' real network
 
 
 class Extract(NamedTuple):
@@ -52,9 +55,9 @@ def _extract_run(row: dict, hsoc: str, adaptive_index=None):
     npz = path.with_suffix(".npz")
     if not static and not npz.exists():
         return None
-    frame = pd.read_csv(path, usecols=lambda c: c in COLUMNS)
+    frame = pd.read_csv(path, usecols=lambda c: c in COLUMNS or c.isdigit() or _is_edge(c))
     by_t = {t: g.sort_values("id") for t, g in frame.groupby("t")}
-    missing = [t for t in (0.0, BEFORE, ONSET, T_END) if t not in by_t]
+    missing = [t for t in (0.0, BEFORE, ONSET, DURING, T_END) if t not in by_t]
     if missing:
         raise ValueError(f"{path.name} has no row at t = {', '.join(map(str, missing))}; the adaptive analysis "
                          "reads ensemble output on the paper's time structure")
@@ -83,11 +86,11 @@ def _extract_run(row: dict, hsoc: str, adaptive_index=None):
         with np.load(npz) as z:
             times, adjacency = [int(t) for t in z["times"]], z["adjacency"]
     a100 = adjacency[times.index(100)]
-    strength = a100.sum(1)
+    s100 = a100.sum(1)
     field = rho * (a100 @ x100)
     camp = np.sign(x100)
     cross_weight = (a100 * ((camp[:, None] * camp[None, :]) < 0)).sum(1)
-    cross_share = np.where(strength > 0, cross_weight / np.where(strength > 0, strength, 1), np.nan)
+    cross_share = np.where(s100 > 0, cross_weight / np.where(s100 > 0, s100, 1), np.nan)
     for t in SNAPSHOTS:
         snapshot = _snapshot(adjacency, times, t)
         if snapshot is not None:
@@ -97,18 +100,42 @@ def _extract_run(row: dict, hsoc: str, adaptive_index=None):
     record["maxw_all"] = adjacency.max()
     s0 = adjacency[0].sum(1)
     ok = s0 > 0
-    record["budget_dev_100"] = np.max(np.abs(strength[ok] - s0[ok]) / s0[ok]) if ok.any() else np.nan
-    misaligned = before[list(MISALIGNED)].sum(axis=1).to_numpy() > 0
+    record["budget_dev_100"] = np.max(np.abs(s100[ok] - s0[ok]) / s0[ok]) if ok.any() else np.nan
     ids = before.id.to_numpy()
     if not (ids == at100.id.to_numpy()).all():
         raise ValueError(f"{path.name}: the agents of the t = 95.5 and t = 100 rows differ")
     response = np.select([before[k] == 1 for k in MISALIGNED], list(MISALIGNED), "aligned")
     agents = pd.DataFrame({
         "file": path.name, "variant": label, "init_w": row["init_w"], "eps": row["eps"], "mu": row["mu"],
-        "fixedBNat100": row["fixedBNat100"], "s": row["s"], "seed": row["seed"], "id": ids, "x100": x100,
-        "strength100": strength, "field100": field, "cross_share100": cross_share,
-        "Hpersfoc100": at100.Hpersfoc.to_numpy(), "resp": response})[misaligned]
+        "fixedBNat100": row["fixedBNat100"], "s": row["s"], "seed": row["seed"], "id": ids,
+        "field100": field, "cross_share100": cross_share,
+        "Hpersfoc100": at100.Hpersfoc.to_numpy(), "resp": response})
+    for tag, stored in AGENT_TIMES.items():
+        agents = agents.join(_agent_measures(tag, adjacency[times.index(tag)], by_t[stored], ids, path.name))
     return record, agents
+
+
+def _is_edge(column: str) -> bool:
+    return column.startswith("w") and column[1:].isdigit()
+
+
+def _agent_measures(tag: int, a, rows: pd.DataFrame, ids, name: str) -> pd.DataFrame:
+    """Each agent's measures at time `tag`: the snapshot `a` (network position) and the CSV `rows` (beliefs, belief network).
+
+    `x{tag}` focal belief, `strength`, `homophily` (own-camp share of the tie weight; camps are the focal signs of
+    `x{tag}`), `isolated`, `frustration` (share of belief-network edges against the sign of their beliefs'
+    product), `frustration_w` (the same by weight) and `Hpers`. At t = 150 the beliefs and edges are the window mean
+    of t = 141-150, the only ones the ensemble CSV stores there.
+    """
+    if not (rows.id.to_numpy() == ids).all():
+        raise ValueError(f"{name}: the agents of the t = 95.5 and t = {tag} rows differ")
+    x = rows.x_focal.to_numpy(float)
+    beliefs = rows[[c for c in rows.columns if c.isdigit()]].to_numpy(float)
+    edges = rows[[c for c in rows.columns if _is_edge(c)]].to_numpy(float)
+    return pd.DataFrame({
+        f"x{tag}": x, f"strength{tag}": strength(a), f"homophily{tag}": local_homophily(a, x),
+        f"isolated{tag}": isolated(a), f"frustration{tag}": belief_frustration(edges, beliefs),
+        f"frustration_w{tag}": belief_frustration(edges, beliefs, weighted=True), f"Hpers{tag}": rows.Hpers.to_numpy(float)})
 
 
 def _partners(adaptive_index):
@@ -253,7 +280,19 @@ def adaptive_runs(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=N
             return None
     runs = flag_runs(runs, consensus=consensus, unsettled=unsettled)
     runs["cell"] = runs.apply(_cell_name, axis=1)
-    return Extract(runs.reset_index(drop=True), agents.reset_index(drop=True))
+    agents = agents.assign(cell=agents.file.map(runs.drop_duplicates("file").set_index("file").cell)).reset_index(drop=True)
+    _add_tertiles(agents)
+    return Extract(runs.reset_index(drop=True), agents)
+
+
+def _add_tertiles(agents: pd.DataFrame) -> None:
+    """`frustration_tertile100` and `Hpers_tertile100` (`low` / `mid` / `high`, `None` where missing), the thirds of
+    the t = 100 values within each (variant, cell), over all pressures and seeds of the group."""
+    for column in ("frustration", "Hpers"):
+        labels = pd.Series(None, index=agents.index, dtype=object)
+        for _, group in agents.groupby(["variant", "cell"]):
+            labels.loc[group.index] = tertiles(group[f"{column}100"])
+        agents[f"{column}_tertile100"] = labels
 
 
 def _base_cell(frame: pd.DataFrame, base: Baseline) -> pd.DataFrame:

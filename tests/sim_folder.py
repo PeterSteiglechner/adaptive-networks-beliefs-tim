@@ -115,8 +115,21 @@ def build_adaptive(out_dir) -> tuple[Path, Path]:
     return main, baseline
 
 
+def build_paper_adaptive(out_dir, seeds=range(6), s=2) -> tuple[Path, Path]:
+    """`out_dir/main` (homophilic `AdaptiveNetwork` runs) and `out_dir/baseline` (static) in the paper's own setup
+    (link probability 0.1, M = 10, N = 100) at one pressure: the smallest folder `base=PAPER` finds adaptive runs in."""
+    main, baseline = Path(out_dir) / "main", Path(out_dir) / "baseline"
+    agent = ANBAgent(beta=3.0, eps=1.0, mu=0.0, init_w=0.2, learning_until=None, tau=1, n_beliefs=10)
+    for network, folder in ((AdaptiveNetwork, main), (ErdosRenyiNetwork, baseline)):
+        spec = ModelSpec(agent, network, {"link_prob": 0.1}, n_agents=100, rho=1 / 3)
+        Testbed(spec, TestbedConfig(PressureSchedule.single_event(s))).save_ensemble(seeds, folder)
+    return main, baseline
+
+
 if __name__ == "__main__":
-    if sys.argv[2:] == ["adaptive"]:
+    if sys.argv[2:] == ["paper"]:
+        build_paper_adaptive(sys.argv[1])
+    elif sys.argv[2:] == ["adaptive"]:
         build_adaptive(sys.argv[1])
     else:
         build(sys.argv[1])

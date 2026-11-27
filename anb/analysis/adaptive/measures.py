@@ -1,4 +1,9 @@
-"""The numbers of a run: belief and network statistics of a state, the shares and flags of a run frame."""
+"""The numbers of a run: belief and network statistics of a state, the shares and flags of a run frame.
+
+Per-agent measures (`local_homophily`, `strength`, `isolated`, `belief_frustration`, `tertiles`) are pure functions of
+arrays; degenerate input (an empty network, an isolated agent, an agent without usable belief-network edges) gives NaN
+instead of an error.
+"""
 
 import numpy as np
 import pandas as pd
@@ -36,6 +41,73 @@ def _net_stats(a, x, tag):
         variance = (s * (x - mean) ** 2).sum() / total
         out[f"assort_{tag}"] = covariance / variance if variance > 0 else np.nan
     out[f"components_{tag}"] = connected_components(a > 0, directed=False)[0]
+    return out
+
+
+FRUSTRATION_MIN_WEIGHT = 0.05  # belief-network edges weaker than this are left out of the frustration
+
+
+def strength(a) -> np.ndarray:
+    """Each agent's strength: the sum of its tie weights (row sums of the adjacency `a`)."""
+    return np.asarray(a, float).sum(1)
+
+
+def isolated(a) -> np.ndarray:
+    """Whether each agent has no tie weight at all (no ties, or only zero weights)."""
+    return strength(a) <= 0
+
+
+def local_homophily(a, x) -> np.ndarray:
+    """Each agent's own-camp share of its tie weight: the weight to neighbours of the same focal sign over its strength.
+
+    The camps are the signs of the focal beliefs `x`. A neighbour with belief 0 has no camp, so its tie counts in the
+    strength but is nobody's own camp. NaN for an agent without tie weight and for an agent whose own belief is 0. In a
+    single camp every agent with ties has 1.
+    """
+    a, camp = np.asarray(a, float), np.sign(np.asarray(x, float))
+    own = a * ((camp[:, None] == camp[None, :]) & (camp[None, :] != 0))
+    total = a.sum(1)
+    ok = (total > 0) & (camp != 0)
+    return np.where(ok, own.sum(1) / np.where(ok, total, 1), np.nan)
+
+
+def belief_frustration(omega, x, *, weighted: bool = False, threshold: float = FRUSTRATION_MIN_WEIGHT):
+    """The frustration of belief networks: how many edges disagree in sign with the product of their two beliefs.
+
+    `omega` holds the M(M-1)/2 edge weights in the order `w01, w02, …, w(M-2)(M-1)` (the CSV's), `x` the M beliefs;
+    both 1-D (one agent, a float back) or 2-D with a row per agent (an array back). An edge is frustrated when
+    sign(ω_mn) · sign(x_m x_n) < 0. Only edges with |ω| ≥ `threshold` between two non-zero beliefs count. The result
+    is the share of those edges (`weighted=False`) or the frustrated |ω| over the total |ω| of those edges; NaN
+    when an agent has no such edge.
+    """
+    omega, x = np.asarray(omega, float), np.asarray(x, float)
+    single = omega.ndim == 1
+    omega, x = np.atleast_2d(omega), np.atleast_2d(x)
+    m = x.shape[1]
+    if omega.shape[1] != m * (m - 1) // 2 or omega.shape[0] != x.shape[0]:
+        raise ValueError(f"{omega.shape[1]} edges per agent do not fit {m} beliefs (expected {m * (m - 1) // 2})")
+    i, j = np.triu_indices(m, 1)
+    product = np.sign(x[:, i]) * np.sign(x[:, j])
+    usable = (np.abs(omega) >= threshold) & (product != 0)
+    frustrated = usable & (np.sign(omega) * product < 0)
+    weight = np.abs(omega) if weighted else np.ones_like(omega)
+    total = (weight * usable).sum(1)
+    value = np.where(total > 0, (weight * frustrated).sum(1) / np.where(total > 0, total, 1), np.nan)
+    return float(value[0]) if single else value
+
+
+def tertiles(values) -> np.ndarray:
+    """`"low"`, `"mid"` or `"high"` for each value by its place among the others (the lowest, middle or highest third).
+
+    The place is the mean rank (ties share it), so equal values always get one label and a constant is all `"mid"`.
+    Missing values stay `None`. The caller applies it within each group it wants the thirds of.
+    """
+    values = np.asarray(values, float)
+    out = np.full(len(values), None, dtype=object)
+    ok = ~np.isnan(values)
+    if ok.any():
+        place = (pd.Series(values[ok]).rank(method="average").to_numpy() - 0.5) / ok.sum()
+        out[ok] = np.where(place < 1 / 3, "low", np.where(place < 2 / 3, "mid", "high"))
     return out
 
 

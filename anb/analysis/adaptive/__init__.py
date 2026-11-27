@@ -2,12 +2,12 @@
 
 Replaces the loose adaptive analysis scripts (see `docu/adaptive-network-analysis.md`); built on the folder index, `FigureResult` and `make_all`. A sweep of `AdaptiveNetwork` runs (`phi > 0`, each with an `.npz` of
 adjacency snapshots) is read together with a **baseline** folder of static runs of the same setup. Each run becomes
-one row of numbers at t = 0 / 1 / 100 / 200 (`extract`, cached); the variants are named from their parameters
+one row of numbers at t = 0 / 1 / 100 / 200 and each agent one row with its t = 100 / 150 / 200 measures (`extract`, cached); the variants are named from their parameters
 (`variant_label`), compared with Mann–Whitney tests (`compare`, `default_comparisons`) and shown in two tables and
 two figures.
 
 The subpackage, in import order: `labels` (variant names and their order), `measures` (the numbers of a run and its
-flags), `static_network` (a static run's adjacency), `extract` (the single-time extract, the cache, `adaptive_runs`), `stats` (comparisons, per-run summaries),
+flags, the per-agent measures), `static_network` (a static run's adjacency), `extract` (the single-time extract, the cache, `adaptive_runs`), `stats` (comparisons, per-run summaries),
 `figures` and `tables`.
 
 What the ensemble output stores decides two things:
@@ -27,13 +27,15 @@ import warnings
 from pathlib import Path
 from typing import NamedTuple
 
-from .extract import (BEFORE, CACHE_VERSION, COLUMNS, HSOC, ONSET, RESPONSE_COLUMNS, SETUP_FIELDS, SNAPSHOTS, T_END,
+from .extract import (AGENT_TIMES, BEFORE, CACHE_VERSION, COLUMNS, HSOC, ONSET, RESPONSE_COLUMNS, SETUP_FIELDS, SNAPSHOTS, T_END,
                       Extract, _base_cell, _cache_file, _cell_name, _extract_run, _fingerprint, _in_setup,
                       _is_adaptive, _name, _not_applicable, adaptive_runs, extract)
-from .figures import PALETTE, _colours, _style, adaptive_pull, adaptive_responses
+from .figures import PALETTE, _colours, _style, adaptive_archetypes, adaptive_pull, adaptive_responses
 from .labels import (SEP, STATIC, _is_null, _latex_label, _missing, _ordered, _parameter, variant_label)
-from .measures import (CONSENSUS, MISALIGNED, RESPONSES, STATE_LABELS, UNSETTLED, _belief_stats, _net_stats,
-                       _snapshot, flag_runs)
+from .measures import (CONSENSUS, FRUSTRATION_MIN_WEIGHT, MISALIGNED, RESPONSES, STATE_LABELS, UNSETTLED, _belief_stats,
+                       _net_stats, _snapshot, belief_frustration, flag_runs, isolated, local_homophily, strength,
+                       tertiles)
 from .static_network import NetworkMismatch, find_partner, rebuild_adjacency, static_adjacency
-from .stats import TESTED, _default_pairs, _lowest, _responses, _state, compare, default_comparisons
+from .stats import (ARCHETYPE_LABELS, ARCHETYPE_MEASURES, RESPONSE_ORDER, TESTED, _archetypes, _default_pairs, _lowest,
+                    _responses, _state, archetype_comparisons, compare, default_comparisons)
 from .tables import _pm, _table, adaptive_response_table, adaptive_state

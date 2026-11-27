@@ -10,7 +10,7 @@ from ..style import SCRIPT_RC, figure_style
 from .extract import _base_cell, _name, adaptive_runs
 from .labels import _ordered
 from .measures import CONSENSUS, RESPONSES, UNSETTLED
-from .stats import _lowest, _responses, _state
+from .stats import ARCHETYPE_LABELS, RESPONSE_ORDER, _archetypes, _lowest, _responses, _state
 
 # The dataviz default slots; the first four are the old script's colours of static, homophilic, budget, null.
 PALETTE = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#8e5bd6", "#d6457a", "#3aa8c4", "#7a7a7a")
@@ -82,7 +82,7 @@ def adaptive_pull(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=N
     if extracted is None:
         return None
     runs, agents = _base_cell(extracted.runs, base), _base_cell(extracted.agents, base)
-    agents = _lowest(agents[np.isfinite(agents.field100)], positive=True)
+    agents = _lowest(agents[np.isfinite(agents.field100) & (agents.resp != "aligned")], positive=True)
     state = _state(extracted.runs, base)
     variants = list(state.index)
     colours = _colours(variants)
@@ -123,3 +123,52 @@ def adaptive_pull(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=N
             _style(ax)
         fig.tight_layout()
     return FigureResult(fig, data, _name("adaptive_pull", base))
+
+
+def adaptive_archetypes(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=None, index=None, baseline_index=None,
+                        hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None:
+    """Where each response type sits in the network at t = 100 (F2): local homophily, strength, `Hpers`, frustration.
+
+    One panel per measure, the response types (compliant, resilient, resistant, latecompliant, and `aligned` for the
+    agents that are not misaligned) along the x axis, one colour per variant. Each point is the mean over runs of the
+    run's mean over the agents of that type, with its 95 % interval (1.96 × the standard error), the runs as small
+    dots. The runs are the base cell's at each variant's lowest pressure above 0 (the response types need one; the
+    t = 100 state doesn't depend on it), flagged ones (consensus, unsettled) included. `data` is long, one row per run,
+    response type and measure: `variant`, `cell`, `file`, `s`, `seed`, `resp`, `measure`, `value`, `n_agents`,
+    `consensus`, `unsettled`. The tests (Mann–Whitney per run, Holm) are `archetype_comparisons(result.data)`. The
+    other parameters are `adaptive_runs`'. The name is `adaptive_archetypes` plus the base suffix.
+    """
+    extracted = adaptive_runs(sim_dir, baseline=baseline, base=base, item="adaptiveArchetypes",
+                              cache_dir=cache_dir, index=index, baseline_index=baseline_index, hsoc=hsoc,
+                              n_jobs=n_jobs, consensus=consensus, unsettled=unsettled)
+    if extracted is None:
+        return None
+    data = _archetypes(extracted.runs, extracted.agents, base)
+    variants = _ordered(data.variant)
+    colours = _colours(variants)
+    responses = [r for r in RESPONSE_ORDER if r in set(data.resp)]
+    width = 0.8 / max(len(variants), 1)
+    labelled = set()  # a variant is named in the legend by its first point, whichever response type has one
+    with figure_style(SCRIPT_RC):
+        fig, axes = plt.subplots(1, len(ARCHETYPE_LABELS), figsize=(13, 3.6))
+        for ax, (measure, label) in zip(axes, ARCHETYPE_LABELS.items()):
+            for k, variant in enumerate(variants):
+                offset = (k - (len(variants) - 1) / 2) * width
+                for i, response in enumerate(responses):
+                    values = data[(data.variant == variant) & (data.measure == measure) & (data.resp == response)].value
+                    values = values.dropna().to_numpy(float)
+                    if not len(values):
+                        continue
+                    ax.plot(np.full(len(values), i + offset), values, ".", color=colours[variant], alpha=0.3, ms=3)
+                    sem = values.std(ddof=1) / np.sqrt(len(values)) if len(values) > 1 else 0.0
+                    ax.errorbar(i + offset, values.mean(), yerr=1.96 * sem, color=colours[variant], marker="o", ms=5,
+                                capsize=0, lw=2, label=variant if variant not in labelled else None)
+                    labelled.add(variant)
+            ax.set_xticks(range(len(responses)), responses, rotation=30, ha="right")
+            ax.set_title(label)
+            _style(ax)
+        axes[0].legend(frameon=False, fontsize=7)
+        fig.suptitle("Archetypes in the network at t = 100: per-run means over the agents of a response type, "
+                     "mean ± 95 % CI over runs", fontsize=9)
+        fig.tight_layout()
+    return FigureResult(fig, data, _name("adaptive_archetypes", base))

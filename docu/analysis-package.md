@@ -178,7 +178,7 @@ It indexes `sim_dir` once and attempts, for `base`, in this order:
 - with `tables`: for each μ in `mus`, `table3` for each s > 0 that has runs of the base at that μ (one with fewer
   than `min_seeds` is skipped, with that reason), then `tableA5`, `tableA6`, `tableA7`;
 - the [adaptive analysis](#adaptive-network-analysis), when `baseline` is given or `sim_dir` has adaptive-network runs:
-  `adaptiveResponses` and `adaptivePull` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
+  `adaptiveResponses`, `adaptivePull` and `adaptiveArchetypes` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
   `tables`) after its tables. Without a `baseline` folder they are skipped (`FigureNotApplicable`); a folder of
   the paper's runs only gets no adaptive items at all.
 
@@ -234,7 +234,7 @@ network statistics, `flag_runs`) → `extract` (`extract`, the cache, `adaptive_
 package when called, so a patch of `anb.analysis.adaptive.extract` takes effect.
 
 ```bash
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveState,adaptiveResponseTable
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
@@ -242,22 +242,32 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   `floor{f}`, `cost{c}`, then `phi`, `d`, `sig`, `K`, `q`, `wmin`, `dense`, `rewire{t}` when they differ from
   `ADAPTIVE_DEFAULTS`, then `null` (the permutation null): `split·tol0.3·null`. `tolerance`, `floor` and `cost` are read
   with their defaults when an index lacks the columns. New rules need no code change.
-- **`extract(sim_dir)`** reads every ensemble run once: a row per run (`runs`) and a row per misaligned agent
-  (`agents`), see the reference. Belief statistics are at t = 0 / 100 / 200 and network statistics from the
-  snapshots at t = 0 / 1 / 100 / 200. Static runs have no snapshots, so their network (constant over time) is
+- **`extract(sim_dir)`** reads every ensemble run once: a row per run (`runs`) and a row per **agent** (`agents`, so
+  runs × N rows), see the reference. Belief statistics are at t = 0 / 100 / 200 and network statistics from the
+  snapshots at t = 0 / 1 / 100 / 200. Each agent has its paper response type `resp` (`compliant`, `resilient`,
+  `resistant`, `latecompliant`, classified once from the t = 95.5 window means, misaligned agents only) or `aligned`,
+  the t = 100 columns `field100`, `cross_share100`, `Hpersfoc100`, and at t = 100 / 150 / 200 the columns `x`, `strength`,
+  `homophily`, `isolated`, `frustration`, `frustration_w` and `Hpers` + the time (`homophily150`, …). Network
+  position comes from the snapshot of that time; beliefs, belief-network edges and `Hpers` from the CSV row t = 100 /
+  t = 200, and for t = 150 from the window mean of t = 141–150 (the only rows the ensemble CSV holds there), so the
+  t = 150 camps and frustration are those of the window mean. The definitions are in
+  [adaptive-network-analysis.md](adaptive-network-analysis.md#measures-of-the-all-agent-extract). `adaptive_runs` adds
+  `cell` and `frustration_tertile100` / `Hpers_tertile100` (`low` / `mid` / `high`, the thirds within each (variant, cell)
+  at t = 100) to the agent frame. Static runs have no snapshots, so their network (constant over time) is
   `static_adjacency` of `anb.analysis.adaptive.static_network`: the t = 0 snapshot of an adaptive run of the same seed
   and parameters (`adaptive_index`, the adaptive folder's index, which `adaptive_runs` passes), else rebuilt from the
   seed, and checked against the run's `n_nbs` (`NetworkMismatch`); see `docu/adaptive-network-analysis.md`. Their
   measures are the adaptive runs'. `hsoc` is kept for compatibility and has no effect. `n_jobs` reads in parallel (joblib, I/O-bound).
 - **The cache.** With `cache_dir` (`make_all` uses `out_dir/cache/`), a folder's extract is one pickle, keyed by the
-  folder and a fingerprint of the names, sizes and mtimes of its CSVs and `.npz` files (and `hsoc`). It is reused
+  folder and a fingerprint of the names, sizes and mtimes of its CSVs and `.npz` files, `hsoc` and the extract's
+  `CACHE_VERSION` (now 3: every agent, the t = 100 / 150 / 200 measures), so a cache of an older version is never reused. It is reused
   while that is unchanged and replaced when a file changes.
 - **`adaptive_runs(sim_dir, baseline=...)`** joins both folders, keeps the runs of `base`'s setup (`link_prob`,
   `beta`, `rho`, `lam`, `n_events`, `M`, `N`, `tau`; the BN cell, the pressure and the adaptive parameters stay
   free) and adds the flags and shares of `flag_runs` and `cell` (the BN config's name). It gives `None` with a
   `FigureNotApplicable` without a baseline folder, without adaptive runs in `sim_dir` or without static ones in the
   baseline, and when the base's BN cell has no adaptive-network or no static runs. A folder given as both `sim_dir`
-  and `baseline` counts its runs once. The output names carry the base's suffix including the BN cell fields. The four items below take its keyword arguments.
+  and `baseline` counts its runs once. The output names carry the base's suffix including the BN cell fields. The items below take its keyword arguments.
 - **Consensus and unsettled runs.** A run is in `consensus` when its focal majority share at t = 100 is at least
   `consensus` (default 0.95). It is `unsettled` when at least `unsettled` (default 1) agents' focal sign differs
   between the window mean at t = 95.5 and t = 100 (`unsettled_agents`). *The ensemble CSVs don't store t = 91–100*:
@@ -276,7 +286,14 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   weight; mean ± sd per variant), `adaptive_response_table` (`adaptive_responses_table.tex`: per variant and
   s > 0 the runs, consensus runs, unsettled runs, runs used and the mean shares), `adaptive_responses` (the
   three shares over s with 95 % intervals) and `adaptive_pull` (the social pull at t = 100 of the misaligned agents,
-  and the cross-camp share). The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
+  and the cross-camp share) and `adaptive_archetypes` (F2: where each response type, and the aligned agents, sit in the
+  network at t = 100: local homophily, strength, `Hpers` and belief-network frustration, one panel per measure, per-run
+  means over the agents of a type, mean ± 95 % CI over runs per variant; at each variant's lowest pressure above 0, all
+  runs of the base cell, flagged ones included; `data` is long with `variant`, `cell`, `file`, `s`, `seed`, `resp`,
+  `measure`, `value`, `n_agents`, `consensus`, `unsettled`; `adaptive_pull` shows only the misaligned agents). The
+  tests of F2 are `archetype_comparisons(result.data)` of `anb.analysis.adaptive`: `compare` (Mann–Whitney on one number
+  per run, Cliff's δ, Holm over the response types of a pair and measure) for each variant against `static`, each rule against
+  its null and `split` against `strength`; a type with fewer than 5 runs in a variant is not tested. The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
   `static` first. `adaptive_pull` takes each variant's lowest pressure (above 0 for the agents), so a variant
   without the global lowest one is still shown.
 
@@ -523,6 +540,8 @@ def adaptive_responses(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, in
                        n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
 def adaptive_pull(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
                   n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+def adaptive_archetypes(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                        n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
 
 # Everything (runner)
 def make_all(sim_dir, out_dir, *, base=PAPER, formats=("png",), figs=None, tables=True, mus=(0.0, 0.005, 0.05),

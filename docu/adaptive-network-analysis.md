@@ -357,7 +357,7 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   The extracts are cached in `figs/cache`, so later calls are fast.
 * The frozen PNGs in `docu/img/adaptive-analysis/` map to `adaptive_responses` (responses_base.png) and
   `adaptive_pull` (field_vs_response.png); the package writes them into the output folder under its own names.
-* `--figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable` picks the adaptive items only; see
+* `--figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveState,adaptiveResponseTable` picks the adaptive items only; see
   [analysis-package.md](analysis-package.md) for the items, the variant names and the comparisons.
 
 The network numbers at t = 1 use the beliefs at t = 0.
@@ -388,5 +388,44 @@ cross-camp share, isolated share, belief assortativity and components at t = 0 /
 degree-based numbers and the reconstruction from `Hsoc` (exact only for x = ±1, NaN for x = 0). **The static rows of
 `adaptive_state` and the extract therefore changed deliberately**: `assort_100` and `components_100` were NaN, and
 `cross_share_100` (an approximation for x ≠ ±1) and the agents' `field100` are now exact; strength and density were
-already the degrees. The adaptive rows are unchanged. The extract cache version is 2 (old caches are recomputed), and
+already the degrees. The adaptive rows are unchanged. The extract cache version was set to 2 here (it is 3 since the all-agent extract; old caches are recomputed), and
 the `hsoc` option is kept for the old call signature but has no effect.
+
+### Measures of the all-agent extract
+
+`extract` keeps **every agent** of every ensemble run (rows = runs × N), not only the misaligned ones, with its paper
+response type (`resp`: compliant, resilient, resistant, latecompliant, classified once from the t = 95.5 window means,
+misaligned agents only) or `aligned`. The per-agent measures are pure functions in `anb.analysis.adaptive.measures`;
+degenerate input gives NaN, never an error. Each is computed at t = 100, 150 and 200 and stored as `<name><t>`.
+
+| column | definition | NaN when |
+|---|---|---|
+| `x` | the focal belief; at t = 150 the window mean of t = 141–150 | |
+| `strength` (`strength(a)`) | the agent's row sum of the adjacency at that time | |
+| `isolated` (`isolated(a)`) | strength 0 (no tie, or only zero weights) | |
+| `homophily` (`local_homophily(a, x)`) | own-camp share of the tie weight: weight to neighbours of the same focal sign over the strength. A neighbour with belief 0 has no camp: its tie counts in the strength but is nobody's own camp. In a single camp every agent with ties has 1. | the agent has no tie weight, or its own belief is 0 |
+| `frustration` (`belief_frustration(w, x)`) | unweighted share of the agent's belief-network edges with sign(ω_mn) · sign(x_m x_n) < 0, among edges with \|ω\| ≥ 0.05 and both beliefs non-zero | no such edge |
+| `frustration_w` (`..., weighted=True`) | frustrated \|ω\| / total \|ω\| over the same edges | no such edge |
+| `Hpers` | personal dissonance, from the CSV | |
+
+Where each number comes from: the network (strength, isolation, homophily) from the `.npz` snapshot of that time (a
+static run's adjacency is constant), the beliefs, edges and `Hpers` from the CSV row of t = 100 or t = 200, and at
+t = 150 from the window-mean row (145.5), because the ensemble CSV holds only t = 0, 100, 200 and the three window means.
+So the t = 150 camps (`homophily150`) use the window-mean focal signs, and `frustration150` is the frustration of the
+mean belief network: an approximation that can differ from the value at t = 150 itself.
+
+**Tertiles.** `frustration_tertile100` and `Hpers_tertile100` (`tertiles(values)`) label an agent `low`, `mid` or `high`
+by its place among the t = 100 values of its own (variant, cell), pooled over all pressures and seeds of that group. The
+place is the mean rank, so ties never split across two labels (a group whose values are mostly equal can have no `high`
+third; a constant group is all `mid`); missing values stay `None`.
+
+**Toy check** (the tests' hand-computed cases): two triangles joined by one unit tie, the camps the two triangles, give
+the two bridge ends a homophily of 2/3 and everybody else 1; with a bridge weight 2 the ends have 1/2. Beliefs (1, 1, 1)
+with edges (0.5, −0.1, 0.4) have one frustrated edge in three (1/3) and 0.1 of the weight 1.0 (0.1).
+
+**F2, `adaptive_archetypes`** places each response type in the network at t = 100: local homophily, strength, `Hpers` and
+frustration of the agents of each type (and of the aligned ones), per variant. One number per run (the mean over the
+agents of that type), at each variant's lowest pressure above 0 (the response types need a pressure; t = 100 does not
+depend on it), flagged runs included. The tests are `archetype_comparisons`: `compare` between variants on those run
+numbers (Mann–Whitney, Cliff's δ, Holm over the response types of a pair and measure), not on agents, so the pseudo-replication
+of 100 agents per run never enters. The extract cache version is 3.

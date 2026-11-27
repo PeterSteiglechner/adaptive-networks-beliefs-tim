@@ -254,11 +254,15 @@ def write_static_run(folder, seed, x100, x95=None, s=0):
     params = {**BN, "N": n, "ext_strength": s, "seed": seed}
     degree = rebuild_adjacency({**params, "tau": 1}).sum(1)  # the run's n_nbs must be its seed's network (checked)
     rows = []
-    for t, x in ((0.0, x100), (95.5, x95), (100.0, x100), (200.0, x100)):
+    m = BN["M"]
+    edges = {f"w{i}{j}": 0.1 for i in range(m) for j in range(i + 1, m)}
+    for t, x in ((0.0, x100), (95.5, x95), (100.0, x100), (145.5, x100), (200.0, x100)):
         for i in range(n):
+            beliefs = {str(k): x[i] if k == 0 else 0.5 for k in range(m)}
             rows.append(dict(t=t, id=float(i), n_nbs=degree[i], Hsoc=-0.1 * x[i], Hpers=0.0, Hpersfoc=0.0, x_focal=x[i],
-                             compliant=0, resilient=0, resistant=int(t == 95.5 and x[i] < 0 and s > 0),
-                             latecompliant=0, persistPos=0, nonpersistPos=0))
+                             **beliefs, **edges, compliant=0, resilient=0,
+                             resistant=int(t == 95.5 and x[i] < 0 and s > 0), latecompliant=0, persistPos=0,
+                             nonpersistPos=0))
     folder.mkdir(exist_ok=True)
     name = legacy_filename(params, False)
     pd.DataFrame(rows).to_csv(folder / f"{name}.csv")

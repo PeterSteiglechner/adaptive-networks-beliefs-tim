@@ -8,7 +8,7 @@ from statsmodels.stats.multitest import multipletests
 from ..select import Baseline
 from .extract import _base_cell
 from .labels import SEP, STATIC, _is_null, _ordered
-from .measures import RESPONSES, STATE_LABELS
+from .measures import MISALIGNED, RESPONSES, STATE_LABELS
 
 # Default tests (column → the lowest pressure it is tested at): the response shares need a pressure, the state doesn't.
 TESTED = {"resistant_sh": 1, "resilient_sh": 1, "compliant_sh": 1, "cross_share_100": 0, "consensus_100": 0,
@@ -115,3 +115,59 @@ def _responses(runs: pd.DataFrame, base: Baseline) -> pd.DataFrame:
     out = out.sort_values(["variant", "s"], key=lambda col: col.map(order) if col.name == "variant" else col,
                           kind="stable")
     return out.set_index(["variant", "s"])
+
+
+# F2: the archetypes' position, one number per run
+
+ARCHETYPE_MEASURES = {"homophily": "homophily100", "strength": "strength100", "Hpers": "Hpers100",
+                      "frustration": "frustration100"}  # measure -> its column of the agent frame
+ARCHETYPE_LABELS = {"homophily": "local homophily", "strength": "strength", "Hpers": r"$H_{\mathrm{pers}}$",
+                    "frustration": "belief-network frustration"}
+RESPONSE_ORDER = (*MISALIGNED, "aligned")
+
+
+def _archetypes(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.DataFrame:
+    """Per run of the base cell (at each variant's lowest pressure above 0), response type and measure: the mean over
+    the agents of that type at t = 100. Long: the run's identifiers, `resp`, `measure`, `value`, `n_agents`, and the
+    run's `consensus` and `unsettled` flags."""
+    agents = _lowest(_base_cell(agents, base), positive=True)
+    keys = ["variant", "cell", "file", "s", "seed", "resp"]
+    grouped = agents.groupby(keys, observed=True)
+    means = grouped[list(ARCHETYPE_MEASURES.values())].mean()
+    long = means.rename(columns={column: measure for measure, column in ARCHETYPE_MEASURES.items()}) \
+        .reset_index().melt(id_vars=keys, var_name="measure", value_name="value")
+    long = long.merge(grouped.size().rename("n_agents").reset_index(), on=keys)
+    flags = runs.drop_duplicates("file").set_index("file")[["consensus", "unsettled"]]
+    long = long.join(flags, on="file")
+    order = {v: i for i, v in enumerate(_ordered(long.variant))}
+    long["resp"] = pd.Categorical(long.resp, RESPONSE_ORDER, ordered=True)
+    long = long.sort_values(["variant", "measure", "resp", "s", "seed"], kind="stable",
+                            key=lambda col: col.map(order) if col.name == "variant" else col)
+    long["resp"] = long.resp.astype(str)
+    return long.reset_index(drop=True)
+
+
+def archetype_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFrame:
+    """The tests behind F2: `compare` of the per-run means of `data` (`adaptive_archetypes(...).data`) between variants.
+
+    The pairs are `default_comparisons`': each variant against `static`, each rule against its matched `·null`, each
+    `split` rule against `strength`. For each pair and measure the runs of one response type are compared (Mann–Whitney,
+    Cliff's δ), with Holm's correction over the response types (and cells) of that pair and measure. A response type
+    with fewer than `min_runs` runs in either variant is left out. Columns: `comparison`, `a`, `b`, `measure`, `cell`,
+    `resp`, then `compare`'s (`n_a`, `n_b`, `mean_a`, `mean_b`, `cliffs_delta`, `p`, `p_holm`).
+    """
+    parts = []
+    for a_label, b_label in _default_pairs(set(data.variant)):
+        for measure in dict.fromkeys(data.measure):
+            part = data[data.measure == measure]
+            result = compare(part[part.variant == a_label], part[part.variant == b_label], "value",
+                             by=("cell", "resp"), min_runs=min_runs)
+            result.insert(0, "measure", measure)
+            result.insert(0, "b", b_label)
+            result.insert(0, "a", a_label)
+            result.insert(0, "comparison", f"{a_label} vs {b_label}")
+            parts.append(result)
+    if not parts:
+        return pd.DataFrame(columns=["comparison", "a", "b", "measure", "cell", "resp", "n_a", "n_b", "mean_a",
+                                     "mean_b", "cliffs_delta", "p", "p_holm"])
+    return pd.concat(parts, ignore_index=True)
