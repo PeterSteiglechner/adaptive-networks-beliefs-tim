@@ -10,8 +10,9 @@ from ..style import SCRIPT_RC, figure_style
 from .extract import _base_cell, _name, _not_applicable, adaptive_runs
 from .labels import _ordered
 from .measures import CONSENSUS, RESPONSES, UNSETTLED
-from .stats import (ARCHETYPE_LABELS, HYSTERESIS_MEASURES, RESPONSE_ORDER, _archetypes, _continuing, _hysteresis, _is_control, _lowest,
-                    _responses, _state)
+from .stats import (ARCHETYPE_LABELS, COHERENCE_MEASURES, COHERENCE_TERTILES, HYSTERESIS_MEASURES, MINORITY_MEASURES,
+                    RESPONSE_ORDER, _archetypes, _coherence, _continuing, _feedback, _hysteresis, _is_control, _lowest,
+                    _minorities, _responses, _state)
 
 # The dataviz default slots; the first four are the old script's colours of static, homophilic, budget, null.
 PALETTE = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#8e5bd6", "#d6457a", "#3aa8c4", "#7a7a7a")
@@ -228,3 +229,148 @@ def adaptive_hysteresis(sim_dir, *, baseline=None, base: Baseline = PAPER, cache
                      "rewiring stops at 100, mean ± 95 % CI over runs", fontsize=9)
         fig.tight_layout()
     return FigureResult(fig, data, _name("adaptive_hysteresis", base))
+
+
+def _category_points(ax, data, variants, categories, column, colours, labelled, *, hollow=()):
+    """On `ax`, for each variant and category (the values of `data[column]`, along the x axis): the per-run values as small
+    dots and their mean with a 95 % interval (1.96 × the standard error). `hollow` variants have open markers."""
+    width = 0.8 / max(len(variants), 1)
+    for k, variant in enumerate(variants):
+        offset = (k - (len(variants) - 1) / 2) * width
+        for i, category in enumerate(categories):
+            values = data[(data.variant == variant) & (data[column] == category)].value.dropna().to_numpy(float)
+            if not len(values):
+                continue
+            ax.plot(np.full(len(values), i + offset), values, ".", color=colours[variant], alpha=0.3, ms=3)
+            sem = values.std(ddof=1) / np.sqrt(len(values)) if len(values) > 1 else 0.0
+            ax.errorbar(i + offset, values.mean(), yerr=1.96 * sem, color=colours[variant], marker="o", ms=5, capsize=0,
+                        lw=2, mfc="white" if variant in hollow else colours[variant],
+                        label=variant if variant not in labelled else None)
+            labelled.add(variant)
+    ax.set_xticks(range(len(categories)), categories, rotation=30, ha="right")
+    _style(ax)
+
+
+def adaptive_coherence(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=None, index=None, baseline_index=None,
+                       hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None:
+    """Do coherent agents resist because they sit in homogeneous clusters? (F3)
+
+    Two panels along the frustration tertile of the agents' belief networks at t = 100 (`low` = coherent, `high` =
+    conflicted; the thirds are taken within each variant and BN cell): the mean local homophily, and the share of the
+    misaligned agents that is resistant. One colour per variant; each point is the mean over runs of the run's value
+    for that tertile with its 95 % interval (1.96 × the standard error), the runs as small dots. The runs are the base
+    cell's at each variant's lowest pressure above 0 (the response types need one), flagged ones included. `data` is
+    long, one row per run, tertile and measure: `variant`, `cell`, `file`, `s`, `seed`, `tertile`, `measure`
+    (`homophily`, `resistant_share`), `value`, `n_agents`, `n_misaligned`, `consensus`, `unsettled`. The tests (low
+    against high tertile per variant, Mann–Whitney per run, Holm) are `coherence_comparisons(result.data)`. The name
+    is `adaptive_coherence` plus the base suffix; the other parameters are `adaptive_runs`'.
+    """
+    extracted = adaptive_runs(sim_dir, baseline=baseline, base=base, item="adaptiveCoherence",
+                              cache_dir=cache_dir, index=index, baseline_index=baseline_index, hsoc=hsoc,
+                              n_jobs=n_jobs, consensus=consensus, unsettled=unsettled)
+    if extracted is None:
+        return None
+    data = _coherence(extracted.runs, extracted.agents, base)
+    variants = _ordered(data.variant)
+    colours = _colours(variants)
+    labelled = set()
+    with figure_style(SCRIPT_RC):
+        fig, axes = plt.subplots(1, len(COHERENCE_MEASURES), figsize=(9, 3.6))
+        for ax, (measure, label) in zip(axes, COHERENCE_MEASURES.items()):
+            _category_points(ax, data[data.measure == measure], variants, COHERENCE_TERTILES, "tertile", colours,
+                             labelled)
+            ax.set_title(label, fontsize=9)
+            ax.set_xlabel("belief-network frustration tertile (low = coherent)")
+        axes[0].legend(frameon=False, fontsize=7)
+        fig.suptitle("Coherence and sorting: per-run means over the agents of a frustration tertile at t = 100, "
+                     "mean ± 95 % CI over runs", fontsize=9)
+        fig.tight_layout()
+    return FigureResult(fig, data, _name("adaptive_coherence", base))
+
+
+def adaptive_feedback(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=None, index=None, baseline_index=None,
+                      hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None:
+    """Does the network amplify or punish a response? The change of the own-camp tie share from t = 100 to 150 (F4).
+
+    For each agent, the own-camp share of its tie weight at t = 150 (the camps are the focal signs of that time, so an
+    agent that complied is measured in its new camp) minus the share at t = 100. One number per run and response type
+    (the mean over the agents of that type; `aligned` for the others); the figure shows, per variant at its highest
+    pressure, the mean over runs with its 95 % interval (1.96 × the standard error) and the runs as small dots. The control variants, whose label has the token `rewire100` (rewiring stops at t = 100), have open markers: any change
+    there comes from the beliefs alone, so the gap to the continuing variant is what the rewiring adds. `data` holds every
+    pressure above 0 of the base cell, long, one row per run and response type: `variant`, `cell`, `file`, `s`, `seed`,
+    `resp`, `value`, `n_agents`, `consensus`, `unsettled`. The tests (variant against its control, Mann–Whitney per run,
+    Holm) are `feedback_comparisons(result.data)`. `None`, with a `FigureNotApplicable`, when no run of the base cell has
+    `rewire_until` = 100 or the inputs of `adaptive_runs` are missing. The name is `adaptive_feedback` plus the base suffix;
+    the other parameters are `adaptive_runs`'.
+    """
+    extracted = adaptive_runs(sim_dir, baseline=baseline, base=base, item="adaptiveFeedback",
+                              cache_dir=cache_dir, index=index, baseline_index=baseline_index, hsoc=hsoc,
+                              n_jobs=n_jobs, consensus=consensus, unsettled=unsettled)
+    if extracted is None:
+        return None
+    data = _feedback(extracted.runs, extracted.agents, base)
+    if not any(_is_control(v) for v in set(data.variant)):
+        _not_applicable("adaptiveFeedback", "no runs with rewire_until = 100 (the control: rewiring stops at the "
+                                           "onset of the pressure) under pressure in the base's BN cell")
+        return None
+    variants = _ordered(data.variant)
+    colours = _colours([v for v in variants if not _is_control(v)])
+    colours = {v: colours.get(_continuing(v), "#7a7a7a") for v in variants}
+    top = data.groupby("variant").s.max()
+    shown = data[data.s == data.variant.map(top)]
+    responses = [r for r in RESPONSE_ORDER if r in set(shown.resp)]
+    with figure_style(SCRIPT_RC):
+        fig, ax = plt.subplots(figsize=(7.5, 4))
+        _category_points(ax, shown, variants, responses, "resp", colours, set(),
+                         hollow={v for v in variants if _is_control(v)})
+        ax.axhline(0, color="0.3", lw=0.8)
+        ax.set_ylabel("own-camp tie share, t = 150 minus t = 100")
+        ax.legend(frameon=False, fontsize=7)
+        fig.suptitle("Feedback under pressure at each variant's highest pressure, open = rewiring stops at 100, "
+                     "mean ± 95 % CI over runs", fontsize=9)
+        fig.tight_layout()
+    return FigureResult(fig, data, _name("adaptive_feedback", base))
+
+
+def adaptive_minorities(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=None, index=None, baseline_index=None,
+                        hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None:
+    """Are minorities pushed out or converted? What happens to the agents with less than half their ties in their own camp (F6).
+
+    A minority agent has local homophily below 0.5 at t = 100 (`minority_agents`). By t = 150 and t = 200 the figure shows,
+    per run, the mean over its minority agents of the relative change of their strength, the share that is isolated and
+    the share that flipped the focal sign (converted), one line per variant over t at its highest pressure (mean over
+    the runs that have a minority with a 95 % interval, 1.96 × the standard error). `data` holds every pressure above 0
+    of the base cell, long, one row per run, measure and time: `variant`, `cell`, `file`, `s`, `seed`, `measure`
+    (`strength_change`, `isolated`, `converted`), `t`, `value` (NaN for a run without a minority agent), `n_minority`,
+    `consensus`, `unsettled`. The tests (Mann–Whitney per run, Holm) are `minority_comparisons(result.data)`. The name is
+    `adaptive_minorities` plus the base suffix; the other parameters are `adaptive_runs`'.
+    """
+    extracted = adaptive_runs(sim_dir, baseline=baseline, base=base, item="adaptiveMinorities",
+                              cache_dir=cache_dir, index=index, baseline_index=baseline_index, hsoc=hsoc,
+                              n_jobs=n_jobs, consensus=consensus, unsettled=unsettled)
+    if extracted is None:
+        return None
+    data = _minorities(extracted.runs, extracted.agents, base)
+    variants = _ordered(data.variant)
+    colours = _colours(variants)
+    top = data.groupby("variant").s.max()
+    with figure_style(SCRIPT_RC):
+        fig, axes = plt.subplots(1, len(MINORITY_MEASURES), figsize=(11, 3.6))
+        for ax, (measure, label) in zip(axes, MINORITY_MEASURES.items()):
+            for variant in variants:
+                part = data[(data.variant == variant) & (data.measure == measure) & (data.s == top[variant])]
+                grouped = part.groupby("t").value
+                mean, sem = grouped.mean(), grouped.sem().fillna(0.0)
+                if mean.dropna().empty:
+                    continue
+                ax.errorbar(mean.index, mean.to_numpy(), yerr=1.96 * sem.to_numpy(), color=colours[variant], marker="o",
+                            ms=4, lw=2, capsize=0, label=variant)
+            ax.set_title(label, fontsize=9)
+            ax.set_xticks([150, 200])
+            ax.set_xlabel("t")
+            _style(ax)
+        axes[0].legend(frameon=False, fontsize=6)
+        fig.suptitle("Minority agents (own-camp tie share < 0.5 at t = 100) at each variant's highest pressure, "
+                     "mean ± 95 % CI over runs", fontsize=9)
+        fig.tight_layout()
+    return FigureResult(fig, data, _name("adaptive_minorities", base))

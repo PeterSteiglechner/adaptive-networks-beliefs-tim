@@ -475,3 +475,44 @@ highest pressure; `data` has all pressures. The tests, `hysteresis_comparisons`,
 control on one number per run (Mann–Whitney, Cliff's δ, Holm over cells, pressures and times of a pair and measure), flagged runs
 (consensus, unsettled) included. Without a `rewire100` variant in the base cell the item is skipped with a
 `FigureNotApplicable`.
+
+### F3, F4 and F6: coherence, feedback and minorities
+
+Three window figures on the all-agent extract (`extract(...).agents`, one row per agent of every ensemble run). Each
+reduces the agents to **one number per run** (the mean over the agents of a group), and the tests (`compare`:
+Mann–Whitney, Cliff's δ, Holm) are on those run numbers, never on agents. Flagged runs (consensus, unsettled) are kept,
+with their flags in `data`. All three skip with a `FigureNotApplicable` when the adaptive runs or the baseline folder
+are missing; F4 also when the base cell has no `rewire_until` = 100 run.
+
+**F3, `adaptive_coherence`.** Tests whether coherent agents resist because they sit in homogeneous clusters. The agents
+of a (variant, BN cell) are split into thirds of their belief-network frustration at t = 100 (`low` = coherent, `high` =
+conflicted; see `tertiles`: ties share a label). Per run and tertile: `homophily` = the mean local homophily at t = 100
+of the agents in the tertile (NaN agents left out), and `resistant_share` = resistant agents over the misaligned agents
+of the tertile (NaN with no misaligned agent). The runs are the base cell's at each variant's lowest pressure above 0,
+as in F2. If coherent agents resist because of their clusters, both measures are higher in the `low` tertile; if the
+resistance gap survives where the homophily gap is small (static, where the network doesn't sort), it is not the clusters.
+`coherence_comparisons` tests `low` against `high` per variant and measure, Holm over the variants.
+
+**F4, `adaptive_feedback`.** Whether the network amplifies or punishes a response. The measure is the change of an
+agent's **own-camp tie share**, `homophily150 − homophily100`: the share of its tie weight that goes to neighbours of
+its own focal sign at t = 150 minus that at t = 100. The camps are those of each time, so an agent that complied is
+measured in the camp it joined (a positive value after compliance means its new ties follow it; a negative one that it
+now stands among the old camp). t = 150 beliefs are the window mean of t = 141–150 (as in the agent frame); agents without
+an own-camp share at either time (isolated, belief 0) are left out. Per run and response type (`compliant`,
+`resilient`, `resistant`, `latecompliant`, `aligned`): the mean over the agents of that type, for every pressure above 0.
+The control is `rewire_until = 100` (label token `rewire100`): the network is frozen at the onset, so its change is what
+the beliefs alone do; the difference to the continuing variant is what the rewiring adds. `feedback_comparisons` tests
+each variant against its control per response type, cell and pressure (Holm over cells and pressures of that pair and
+type).
+
+**F6, `adaptive_minorities`.** What happens to minority agents. **Minority definition:** an agent whose local homophily
+at t = 100 is below 0.5, i.e. less than half of its tie weight goes to its own camp (`minority_agents`; an isolated
+agent or one without a camp has NaN homophily and is not a minority; exactly 0.5 is not). By t = 150 and t = 200, per run
+and over the run's minority agents (every pressure above 0): `strength_change` = (strength_t − strength₁₀₀) / strength₁₀₀
+(`strength_change`; ≈ −1 means pushed out), `isolated` = the share without any tie weight at t, `converted` = the share
+whose focal sign differs from that at t = 100 (`converted`; a belief of exactly 0 has no camp and never counts). A run
+with no minority agent has NaN values (and `n_minority` = 0), so it drops out of means and tests. The t = 150 state again
+comes from the snapshot at 150 and the window-mean beliefs of 141–150. `minority_comparisons` tests the default pairs
+(variant against `static`, rule against its `·null`, `split` against `strength`) per measure, cell, pressure and time,
+Holm over the cells, pressures and times of a pair and measure; a pair is only tested where both variants have at least
+5 runs with a minority, so a variant whose network leaves no minority at t = 100 (e.g. a strongly sorted one) has no test.

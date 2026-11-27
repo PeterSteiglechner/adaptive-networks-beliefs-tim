@@ -8,7 +8,7 @@ from statsmodels.stats.multitest import multipletests
 from ..select import Baseline
 from .extract import _base_cell
 from .labels import SEP, STATIC, _is_null, _ordered
-from .measures import MISALIGNED, RESPONSES, STATE_LABELS
+from .measures import MISALIGNED, RESPONSES, STATE_LABELS, converted, minority_agents, strength_change
 
 # Default tests (column → the lowest pressure it is tested at): the response shares need a pressure, the state doesn't.
 TESTED = {"resistant_sh": 1, "resilient_sh": 1, "compliant_sh": 1, "cross_share_100": 0, "consensus_100": 0,
@@ -246,3 +246,181 @@ def hysteresis_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataF
         return pd.DataFrame(columns=["comparison", "a", "b", "measure", "cell", "s", "t", "n_a", "n_b", "mean_a",
                                      "mean_b", "cliffs_delta", "p", "p_holm"])
     return pd.concat(parts, ignore_index=True)
+
+
+# F3, F4, F6: all-agent window figures, one number per run
+
+RUN_KEYS = ["variant", "cell", "file", "s", "seed"]
+
+
+def _flagged(long: pd.DataFrame, runs: pd.DataFrame) -> pd.DataFrame:
+    """`long` with the run's `consensus` and `unsettled` flags."""
+    return long.join(runs.drop_duplicates("file").set_index("file")[["consensus", "unsettled"]], on="file")
+
+
+def _in_order(long: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """`long` sorted by the variants' order, then `by` (and the run), with a fresh index."""
+    order = {v: i for i, v in enumerate(_ordered(long.variant))}
+    return long.assign(_v=long.variant.map(order)).sort_values(["_v", *by, "s", "seed"], kind="stable") \
+        .drop(columns="_v").reset_index(drop=True)
+
+
+def _pair_tests(data: pd.DataFrame, pairs, by, extra: str | None, min_runs: int) -> pd.DataFrame:
+    """`compare` of `data.value` for each pair of variants (a, b), for each value of `extra` (a column, or `None`),
+    per group of `by`; Holm's correction over the groups of one pair and `extra`. Columns: `comparison`, `a`, `b`,
+    `extra`, `by`, then `compare`'s."""
+    parts = []
+    for a_label, b_label in pairs:
+        for value in (dict.fromkeys(data[extra]) if extra else [None]):
+            part = data if extra is None else data[data[extra] == value]
+            result = compare(part[part.variant == a_label], part[part.variant == b_label], "value", by=by,
+                             min_runs=min_runs)
+            if extra:
+                result.insert(0, extra, value)
+            result.insert(0, "b", b_label)
+            result.insert(0, "a", a_label)
+            result.insert(0, "comparison", f"{a_label} vs {b_label}")
+            parts.append(result)
+    return pd.concat(parts, ignore_index=True) if parts else None
+
+
+# F3: frustration tertile -> local homophily -> share that resists
+
+COHERENCE_MEASURES = {"homophily": "local homophily at t = 100", "resistant_share": "share of misaligned that resists"}
+COHERENCE_TERTILES = ("low", "mid", "high")  # of the belief-network frustration at t = 100: low = coherent
+
+
+def _coherence(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.DataFrame:
+    """Per run of the base cell (at each variant's lowest pressure above 0), frustration tertile and measure: the mean
+    local homophily at t = 100 of the agents in the tertile, and the share of its misaligned agents that is resistant
+    (NaN without one). Long: the run's identifiers, `tertile`, `measure`, `value`, `n_agents`, `n_misaligned` and the
+    run's `consensus` and `unsettled` flags."""
+    agents = _lowest(_base_cell(agents, base), positive=True)
+    agents = agents[agents.frustration_tertile100.notna()].assign(
+        tertile=lambda f: f.frustration_tertile100.astype(str), _mis=lambda f: f.resp != "aligned",
+        _res=lambda f: f.resp == "resistant")
+    keys = [*RUN_KEYS, "tertile"]
+    grouped = agents.groupby(keys, observed=True)
+    table = pd.DataFrame({"homophily": grouped.homophily100.mean(), "n_agents": grouped.size(),
+                          "n_misaligned": grouped._mis.sum(), "_res": grouped._res.sum()})
+    table["resistant_share"] = table._res / table.n_misaligned.where(table.n_misaligned > 0)
+    long = table.drop(columns="_res").reset_index().melt(
+        id_vars=[*keys, "n_agents", "n_misaligned"], value_vars=list(COHERENCE_MEASURES), var_name="measure",
+        value_name="value")
+    long["tertile"] = pd.Categorical(long.tertile, COHERENCE_TERTILES, ordered=True)
+    long = _in_order(_flagged(long, runs), ["measure", "tertile"])
+    long["tertile"] = long.tertile.astype(str)
+    return long
+
+
+def coherence_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFrame:
+    """The tests behind F3: in each variant, are the coherent agents (`low` frustration tertile) in more homogeneous
+    clusters, and do they resist more than the conflicted ones (`high`)?
+
+    `data` is `adaptive_coherence(...).data`. For each measure and each (variant, cell, pressure): `compare` of the
+    per-run values of the `low` tertile (`a`) against the `high` one (`b`; Mann–Whitney, Cliff's δ, positive when the
+    coherent agents' value is larger). Holm's correction runs over the variants and cells of one measure. A group with
+    fewer than `min_runs` runs on a side is left out. Columns: `comparison`, `a`, `b`, `measure`, `variant`, `cell`,
+    `s`, then `compare`'s.
+    """
+    parts = []
+    for measure in dict.fromkeys(data.measure):
+        part = data[data.measure == measure]
+        result = compare(part[part.tertile == "low"], part[part.tertile == "high"], "value",
+                         by=("variant", "cell", "s"), min_runs=min_runs)
+        result.insert(0, "measure", measure)
+        result.insert(0, "b", "high")
+        result.insert(0, "a", "low")
+        result.insert(0, "comparison", "low vs high")
+        parts.append(result)
+    if not parts:
+        return pd.DataFrame(columns=["comparison", "a", "b", "measure", "variant", "cell", "s", "n_a", "n_b", "mean_a",
+                                     "mean_b", "cliffs_delta", "p", "p_holm"])
+    return pd.concat(parts, ignore_index=True)
+
+
+# F4: the change of the own-camp tie share under the pressure, per response type
+
+def _feedback(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.DataFrame:
+    """Per run of the base cell under pressure (s > 0) and response type: the mean over the agents of the type of
+    `homophily150 − homophily100` (agents with no own-camp share at either time are left out), `n_agents` of them.
+    Long: the run's identifiers, `resp`, `value`, `n_agents` and the run's `consensus` and `unsettled` flags."""
+    agents = _base_cell(agents, base)
+    agents = agents[agents.s > 0].assign(_change=lambda f: f.homophily150 - f.homophily100)
+    agents = agents[agents._change.notna()]
+    grouped = agents.groupby([*RUN_KEYS, "resp"], observed=True)._change
+    long = pd.DataFrame({"value": grouped.mean(), "n_agents": grouped.size()}).reset_index()
+    long["resp"] = pd.Categorical(long.resp, RESPONSE_ORDER, ordered=True)
+    long = _in_order(_flagged(long, runs), ["resp"])
+    long["resp"] = long.resp.astype(str)
+    return long
+
+
+def feedback_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFrame:
+    """The tests behind F4: `compare` of the per-run changes of `data` (`adaptive_feedback(...).data`) between a variant and
+    its control.
+
+    Each control variant (its label has the token `rewire100`: rewiring stops at t = 100, so the network can't answer
+    the pressure) is compared with the variant that keeps rewiring, per response type and (cell, pressure) by
+    Mann–Whitney on one number per run with Cliff's δ (positive when the continuing variant's change is larger). Holm's
+    correction runs over the cells and pressures of one pair and response type. Pairs without both variants are left out,
+    and groups with fewer than `min_runs` runs on a side. Columns: `comparison`, `a` (continuing), `b` (control),
+    `resp`, `cell`, `s`, then `compare`'s.
+    """
+    labels = set(data.variant)
+    pairs = [(_continuing(b), b) for b in sorted(label for label in labels if _is_control(label))
+             if _continuing(b) in labels]
+    out = _pair_tests(data, pairs, ("cell", "s"), "resp", min_runs)
+    if out is None:
+        return pd.DataFrame(columns=["comparison", "a", "b", "resp", "cell", "s", "n_a", "n_b", "mean_a", "mean_b",
+                                     "cliffs_delta", "p", "p_holm"])
+    return out
+
+
+# F6: minority survival
+
+MINORITY_MEASURES = {"strength_change": "relative change of strength", "isolated": "share isolated",
+                     "converted": "share converted (focal sign flipped)"}
+MINORITY_TIMES = (150, 200)
+
+
+def _minorities(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.DataFrame:
+    """Per run of the base cell under pressure (s > 0), measure and time (t = 150, 200): the mean over the run's minority
+    agents (local homophily below 0.5 at t = 100) of the relative strength change since t = 100, of being isolated and of
+    having flipped the focal sign. NaN for a run without a minority agent. Long: the run's identifiers, `measure`, `t`,
+    `value`, `n_minority` and the run's `consensus` and `unsettled` flags."""
+    agents = _base_cell(agents, base)
+    agents = agents[agents.s > 0]
+    minority = agents[minority_agents(agents.homophily100)]
+    files = agents[RUN_KEYS].drop_duplicates().set_index("file")
+    count = minority.groupby("file").size().reindex(files.index, fill_value=0)
+    parts = []
+    for t in MINORITY_TIMES:
+        values = {"strength_change": strength_change(minority.strength100, minority[f"strength{t}"]),
+                  "isolated": minority[f"isolated{t}"].to_numpy(float),
+                  "converted": converted(minority.x100, minority[f"x{t}"]).astype(float)}
+        for measure, value in values.items():
+            mean = pd.Series(value, index=minority.file.to_numpy()).groupby(level=0).mean()
+            part = files.assign(measure=measure, t=t, value=mean.reindex(files.index), n_minority=count).reset_index()
+            parts.append(part)
+    long = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(
+        columns=[*RUN_KEYS, "measure", "t", "value", "n_minority"])
+    rank = {m: i for i, m in enumerate(MINORITY_MEASURES)}
+    long = _flagged(long, runs).assign(_m=lambda f: f.measure.map(rank))
+    return _in_order(long, ["_m", "t"]).drop(columns="_m")
+
+
+def minority_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFrame:
+    """The tests behind F6: `compare` of the per-run minority values of `data` (`adaptive_minorities(...).data`) between variants.
+
+    The pairs are `default_comparisons`': each variant against `static`, each rule against its matched `·null`, each
+    `split` rule against `strength`. For each pair and measure, per (cell, pressure, time): Mann–Whitney on one number
+    per run (runs without a minority agent have none), Cliff's δ, Holm's correction over the cells, pressures and times
+    of that pair and measure. Groups with fewer than `min_runs` runs on a side are left out. Columns: `comparison`, `a`,
+    `b`, `measure`, `cell`, `s`, `t`, then `compare`'s.
+    """
+    out = _pair_tests(data, _default_pairs(set(data.variant)), ("cell", "s", "t"), "measure", min_runs)
+    if out is None:
+        return pd.DataFrame(columns=["comparison", "a", "b", "measure", "cell", "s", "t", "n_a", "n_b", "mean_a",
+                                     "mean_b", "cliffs_delta", "p", "p_holm"])
+    return out

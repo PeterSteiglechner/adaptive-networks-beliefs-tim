@@ -178,7 +178,7 @@ It indexes `sim_dir` once and attempts, for `base`, in this order:
 - with `tables`: for each μ in `mus`, `table3` for each s > 0 that has runs of the base at that μ (one with fewer
   than `min_seeds` is skipped, with that reason), then `tableA5`, `tableA6`, `tableA7`;
 - the [adaptive analysis](#adaptive-network-analysis), when `baseline` is given or `sim_dir` has adaptive-network runs:
-  `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes` and `adaptiveHysteresis` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
+  `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes`, `adaptiveHysteresis`, `adaptiveCoherence`, `adaptiveFeedback` and `adaptiveMinorities` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
   `tables`) after its tables. Without a `baseline` folder they are skipped (`FigureNotApplicable`); a folder of
   the paper's runs only gets no adaptive items at all.
 
@@ -234,7 +234,7 @@ network statistics, `flag_runs`) → `extract` (`extract`, the cache, `adaptive_
 package when called, so a patch of `anb.analysis.adaptive.extract` takes effect.
 
 ```bash
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveHysteresis,adaptiveState,adaptiveResponseTable
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveHysteresis,adaptiveCoherence,adaptiveFeedback,adaptiveMinorities,adaptiveState,adaptiveResponseTable
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
@@ -302,6 +302,18 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   (Mann–Whitney on one number per run, Cliff's δ, Holm over the cells, pressures and times of a pair and measure) of each
   variant against its `·rewire100` control). The measures are defined in
   [adaptive-network-analysis.md](adaptive-network-analysis.md#run-level-sorting-measures-and-f5-hysteresis).
+  `adaptive_coherence` (F3: do coherent agents resist because they sit in homogeneous clusters? Per variant, the local
+  homophily and the share of the misaligned agents that is resistant along the frustration tertile at t = 100; per run, at
+  each variant's lowest pressure above 0; `data` is long with `tertile`, `measure`, `value`, `n_agents`, `n_misaligned`;
+  tests `coherence_comparisons(result.data)`: low against high tertile per variant, Holm over the variants),
+  `adaptive_feedback` (F4: does the network amplify or punish a response? The change of the own-camp tie share from t = 100
+  to 150 per response type, each variant against its `·rewire100` control; `data` is long with `resp`, `value`, `n_agents`
+  for every pressure above 0; tests `feedback_comparisons(result.data)`; skipped, with a `FigureNotApplicable`, without
+  `rewire_until` = 100 runs) and `adaptive_minorities` (F6: are minorities pushed out or converted? Agents with local
+  homophily below 0.5 at t = 100: relative strength change, isolation and conversion by t = 150 and 200; `data` is long
+  with `measure`, `t`, `value`, `n_minority` for every pressure above 0; tests `minority_comparisons(result.data)`).
+  They use `compare` (Mann–Whitney on one number per run, Cliff's δ, Holm). Definitions:
+  [adaptive-network-analysis.md](adaptive-network-analysis.md#f3-f4-and-f6-coherence-feedback-and-minorities).
   The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
   `static` first. `adaptive_pull` takes each variant's lowest pressure (above 0 for the agents), so a variant
   without the global lowest one is still shown.
@@ -552,6 +564,12 @@ def adaptive_pull(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=N
 def adaptive_archetypes(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
                         n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
 def adaptive_hysteresis(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                        n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+def adaptive_coherence(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                        n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+def adaptive_feedback(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                      n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+def adaptive_minorities(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
                         n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
 
 # Everything (runner)

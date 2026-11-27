@@ -30,16 +30,18 @@ from typing import NamedTuple
 from .extract import (AGENT_TIMES, BEFORE, CACHE_VERSION, COLUMNS, HSOC, ONSET, RESPONSE_COLUMNS, SETUP_FIELDS, SNAPSHOTS, T_END,
                       Extract, _base_cell, _cache_file, _cell_name, _extract_run, _fingerprint, _in_setup,
                       _is_adaptive, _name, _not_applicable, adaptive_runs, extract)
-from .figures import (PALETTE, _colours, _style, adaptive_archetypes, adaptive_hysteresis, adaptive_pull,
-                      adaptive_responses)
+from .figures import (PALETTE, _colours, _style, adaptive_archetypes, adaptive_coherence, adaptive_feedback,
+                      adaptive_hysteresis, adaptive_minorities, adaptive_pull, adaptive_responses)
 from .labels import (SEP, STATIC, _is_null, _latex_label, _missing, _ordered, _parameter, variant_label)
-from .measures import (CONSENSUS, FRUSTRATION_MIN_WEIGHT, LEIDEN_RUNS, MISALIGNED, NULL_MEASURES, NULL_SHUFFLES, RESPONSES,
+from .measures import (CONSENSUS, MINORITY_HOMOPHILY, FRUSTRATION_MIN_WEIGHT, LEIDEN_RUNS, MISALIGNED, NULL_MEASURES, NULL_SHUFFLES, RESPONSES,
                        SORTING_SEED, STATE_LABELS, UNSETTLED, _belief_stats, _net_stats, _snapshot, belief_frustration,
-                       camp_nmi, flag_runs, isolated, leiden_communities, local_homophily, nmi, relative_change,
-                       shuffle_null, sorting_measures, strength, tertiles, tie_similarity_content,
+                       camp_nmi, converted, flag_runs, isolated, leiden_communities, local_homophily, minority_agents, nmi, relative_change,
+                       shuffle_null, sorting_measures, strength, strength_change, tertiles, tie_similarity_content,
                        tie_similarity_structure, weighted_assortativity)
 from .static_network import NetworkMismatch, find_partner, rebuild_adjacency, static_adjacency
-from .stats import (ARCHETYPE_LABELS, ARCHETYPE_MEASURES, HYSTERESIS_CONTROL, HYSTERESIS_MEASURES, RESPONSE_ORDER, TESTED, _archetypes, _default_pairs, _lowest,
+from .stats import (ARCHETYPE_LABELS, ARCHETYPE_MEASURES, COHERENCE_MEASURES, COHERENCE_TERTILES, MINORITY_MEASURES,
+                    MINORITY_TIMES, _coherence, _feedback, _minorities, coherence_comparisons, feedback_comparisons,
+                    minority_comparisons, HYSTERESIS_CONTROL, HYSTERESIS_MEASURES, RESPONSE_ORDER, TESTED, _archetypes, _default_pairs, _lowest,
                     _responses, _continuing, _hysteresis, _is_control, _state, archetype_comparisons, compare, default_comparisons,
                     hysteresis_comparisons)
 from .tables import _pm, _table, adaptive_response_table, adaptive_state

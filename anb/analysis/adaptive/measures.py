@@ -57,6 +57,7 @@ def _net_stats(a, x, tag):
 
 
 FRUSTRATION_MIN_WEIGHT = 0.05  # belief-network edges weaker than this are left out of the frustration
+MINORITY_HOMOPHILY = 0.5  # an agent with less than this share of its tie weight in its own camp at t = 100 is a minority
 
 
 def strength(a) -> np.ndarray:
@@ -81,6 +82,25 @@ def local_homophily(a, x) -> np.ndarray:
     total = a.sum(1)
     ok = (total > 0) & (camp != 0)
     return np.where(ok, own.sum(1) / np.where(ok, total, 1), np.nan)
+
+
+def minority_agents(homophily, threshold: float = MINORITY_HOMOPHILY) -> np.ndarray:
+    """Whether each agent is a minority: its local homophily is below `threshold` (default 0.5, less than half of its tie
+    weight in its own camp). NaN (an isolated agent, or one without a camp) is nobody's minority."""
+    return np.asarray(homophily, float) < threshold
+
+
+def converted(before, after) -> np.ndarray:
+    """Whether each agent's focal sign flipped from `before` to `after`. A belief of exactly 0 has no camp, so an agent
+    that is 0 at either time has not converted."""
+    return np.sign(np.asarray(before, float)) * np.sign(np.asarray(after, float)) < 0
+
+
+def strength_change(before, after) -> np.ndarray:
+    """Each agent's strength change relative to its strength `before`: (after − before) / before; NaN where `before` is 0."""
+    before, after = np.asarray(before, float), np.asarray(after, float)
+    ok = before > 0
+    return np.where(ok, (after - before) / np.where(ok, before, 1), np.nan)
 
 
 def belief_frustration(omega, x, *, weighted: bool = False, threshold: float = FRUSTRATION_MIN_WEIGHT):
