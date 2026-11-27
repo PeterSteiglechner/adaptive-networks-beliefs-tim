@@ -516,3 +516,29 @@ comes from the snapshot at 150 and the window-mean beliefs of 141–150. `minori
 (variant against `static`, rule against its `·null`, `split` against `strength`) per measure, cell, pressure and time,
 Holm over the cells, pressures and times of a pair and measure; a pair is only tested where both variants have at least
 5 runs with a minority, so a variant whose network leaves no minority at t = 100 (e.g. a strongly sorted one) has no test.
+
+### Trajectories and F1 (sorting over time)
+
+The ensemble output cannot show the network between t = 0, 100, 150 and 200, so F1 reads the **detailed** runs (every step
+t = 0…200: the CSV has beliefs and belief-network edges, the `.npz` the adjacency; a static detailed run's network is the
+constant one of `static_adjacency`). `anb.analysis.adaptive.trajectories`:
+
+- **Cheap measures, every step** (`step_measures`, vectorised over the steps; run frame columns): `cross_share`, `assort`
+  (as in the extract), `homophily_mean` / `homophily_median` (local homophily over the agents that have one),
+  `minority_share` (share of those agents below 0.5), `strength_mean`, `Hpers_mean`, `frustration_mean` /
+  `frustration_w_mean`, `focal_polarization` (the population sd of the focal beliefs). A step without tie weight gives NaN
+  for the network measures (a toy path 0-1-2-3 with camps (+,+,-,-): cross share 1/3, assortativity 1/3, homophily
+  (1, .5, .5, 1)).
+- **Expensive measures** (`sorting_measures`): `modularity`, `nmi`, `content_sim`, `structure_sim`, `*_excess`, `*_null_sd`,
+  at the steps of `expensive_steps`: every 5th and every step of 91–100, 141–150, 191–200; NaN at other steps.
+- **Agent frame**: `t`, `id`, `x`, `Hpers`, `homophily`, `strength`, `frustration` for every agent and step.
+- **Cache**: one pickle per run in `cache_dir/trajectories/` (`cache_dir` is `out_dir/cache` in `make_all`; never in the
+  simulation folder), valid while the run's CSV and snapshot file (a static run's: its partner's) name, size and mtime and the
+  `TrajectorySettings` (steps, shuffles, Leiden runs, seed) are unchanged.
+
+**F1, `adaptive_sorting_over_time`**: six panels (cross share, assortativity, modularity, NMI, content and structure
+similarity minus null), the focal polarization dashed on a right axis, the pressure (t = 101–150) shaded, mean ± 1.96
+standard errors over the seeds of the pressure `s` (default: the highest with an adaptive detailed run; only that
+pressure is read). Descriptive: with ~10 detailed seeds no test is run. Skipped, with a `FigureNotApplicable`, when the base
+has no detailed runs.
+

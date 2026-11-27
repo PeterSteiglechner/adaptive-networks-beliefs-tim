@@ -8,7 +8,7 @@ two figures.
 
 The subpackage, in import order: `labels` (variant names and their order), `measures` (the numbers of a run and its
 flags, the per-agent measures), `static_network` (a static run's adjacency), `extract` (the single-time extract, the cache, `adaptive_runs`), `stats` (comparisons, per-run summaries),
-`figures` and `tables`.
+`trajectories` (the per-step measures of the detailed runs, cached per run), `figures` and `tables`.
 
 What the ensemble output stores decides two things:
 
@@ -31,7 +31,8 @@ from .extract import (AGENT_TIMES, BEFORE, CACHE_VERSION, COLUMNS, HSOC, ONSET, 
                       Extract, _base_cell, _cache_file, _cell_name, _extract_run, _fingerprint, _in_setup,
                       _is_adaptive, _name, _not_applicable, adaptive_runs, extract)
 from .figures import (PALETTE, _colours, _style, adaptive_archetypes, adaptive_coherence, adaptive_feedback,
-                      adaptive_hysteresis, adaptive_minorities, adaptive_pull, adaptive_responses)
+                      adaptive_hysteresis, adaptive_minorities, adaptive_pull, adaptive_responses,
+                      adaptive_sorting_over_time)
 from .labels import (SEP, STATIC, _is_null, _latex_label, _missing, _ordered, _parameter, variant_label)
 from .measures import (CONSENSUS, MINORITY_HOMOPHILY, FRUSTRATION_MIN_WEIGHT, LEIDEN_RUNS, MISALIGNED, NULL_MEASURES, NULL_SHUFFLES, RESPONSES,
                        SORTING_SEED, STATE_LABELS, UNSETTLED, _belief_stats, _net_stats, _snapshot, belief_frustration,
@@ -44,4 +45,6 @@ from .stats import (ARCHETYPE_LABELS, ARCHETYPE_MEASURES, COHERENCE_MEASURES, CO
                     minority_comparisons, HYSTERESIS_CONTROL, HYSTERESIS_MEASURES, RESPONSE_ORDER, TESTED, _archetypes, _default_pairs, _lowest,
                     _responses, _continuing, _hysteresis, _is_control, _state, archetype_comparisons, compare, default_comparisons,
                     hysteresis_comparisons)
+from .trajectories import (AGENT_MEASURES, CHEAP_MEASURES, EXPENSIVE_MEASURES, Trajectories, Trajectory, TrajectorySettings,
+                           adaptive_trajectories, expensive_steps, run_trajectory, step_measures)
 from .tables import _pm, _table, adaptive_response_table, adaptive_state

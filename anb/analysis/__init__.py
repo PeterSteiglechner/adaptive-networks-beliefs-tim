@@ -4,7 +4,7 @@ Plain Python, no Numba. Doesn't import `ANBmodel.py`.
 """
 
 from .adaptive import (Extract, adaptive_archetypes, adaptive_coherence, adaptive_feedback, adaptive_hysteresis, adaptive_minorities, adaptive_pull, adaptive_response_table, adaptive_responses, adaptive_runs,
-                       adaptive_state, compare, default_comparisons, extract, flag_runs, variant_label)
+                       adaptive_sorting_over_time, adaptive_state, compare, default_comparisons, extract, flag_runs, variant_label)
 from .bnmetrics import LogitFit, cohens_d, fig4, fig5, figA4, greedy_uncorrelated_subset, logit_fit, metric_frame
 from .index import index_folder
 from .load import Layout, Loader, Run
@@ -25,5 +25,5 @@ __all__ = [
     "figA4", "figA7", "figA8", "focal_sign_counts", "format_report", "greedy_uncorrelated_subset", "index_folder",
     "logit_fit", "make_all", "metric_frame", "polarisation_summary", "runs", "save_table", "select", "table3",
     "tableA5", "tableA6", "tableA7", "adaptive_archetypes", "adaptive_coherence", "adaptive_feedback", "adaptive_hysteresis", "adaptive_minorities", "adaptive_pull", "adaptive_response_table", "adaptive_responses", "adaptive_runs",
-    "adaptive_state", "compare", "default_comparisons", "extract", "flag_runs", "variant_label",
+    "adaptive_sorting_over_time", "adaptive_state", "compare", "default_comparisons", "extract", "flag_runs", "variant_label",
 ]

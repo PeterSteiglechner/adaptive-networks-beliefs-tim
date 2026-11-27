@@ -81,7 +81,8 @@ def test_variant_label_reads_a_row_of_the_index(adaptive_dirs):
     labels = {variant_label(row) for _, row in index_folder(main).iterrows()}
     static = {variant_label(row) for _, row in index_folder(baseline).iterrows()}
 
-    assert labels == set(sim_folder.ADAPTIVE_VARIANTS) and static == {"static"}
+    assert labels == {*sim_folder.ADAPTIVE_VARIANTS, "static"}  # main also has the detailed static runs
+    assert static == {"static"}
 
 
 def test_variant_label_of_every_default_parameter_set_is_homophilic():

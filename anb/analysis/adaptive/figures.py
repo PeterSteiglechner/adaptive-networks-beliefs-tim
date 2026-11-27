@@ -4,12 +4,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from ..index import index_folder
 from ..output import FigureResult
 from ..select import PAPER, Baseline
 from ..style import SCRIPT_RC, figure_style
 from .extract import _base_cell, _name, _not_applicable, adaptive_runs
-from .labels import _ordered
+from .labels import STATIC, _ordered
 from .measures import CONSENSUS, RESPONSES, UNSETTLED
+from .trajectories import _detailed_rows, adaptive_trajectories
+from .labels import variant_label
 from .stats import (ARCHETYPE_LABELS, COHERENCE_MEASURES, COHERENCE_TERTILES, HYSTERESIS_MEASURES, MINORITY_MEASURES,
                     RESPONSE_ORDER, _archetypes, _coherence, _continuing, _feedback, _hysteresis, _is_control, _lowest,
                     _minorities, _responses, _state)
@@ -374,3 +377,92 @@ def adaptive_minorities(sim_dir, *, baseline=None, base: Baseline = PAPER, cache
                      "mean ± 95 % CI over runs", fontsize=9)
         fig.tight_layout()
     return FigureResult(fig, data, _name("adaptive_minorities", base))
+
+
+# F1: the measures over time, from the detailed runs
+
+TRAJECTORY_PANELS = {  # measure of the run frame -> panel title (the expensive ones are drawn at their steps only)
+    "cross_share": "cross-camp weight share", "assort": "belief assortativity", "modularity": "Leiden modularity",
+    "nmi": "NMI of communities and camps", "content_excess": "content similarity − null",
+    "structure_excess": "structure similarity − null"}
+OVERLAY = "focal_polarization"
+PRESSURE_START, PRESSURE_END = 101, 150  # the paper's single event (t = 101…150)
+
+
+def _over_time(runs: pd.DataFrame) -> pd.DataFrame:
+    """Per variant, pressure, measure and step: the mean over the seeds, its 95 % half-width (1.96 × the standard error),
+    and the number of seeds with a value. Steps without a value are left out."""
+    measures = [*TRAJECTORY_PANELS, OVERLAY]
+    long = runs.melt(id_vars=["variant", "s", "seed", "t"], value_vars=measures, var_name="measure", value_name="value")
+    grouped = long.groupby(["variant", "s", "measure", "t"], sort=False).value
+    out = pd.DataFrame({"mean": grouped.mean(), "ci": 1.96 * grouped.sem(), "n": grouped.count()}).reset_index()
+    out = out[out.n > 0]
+    order = {v: i for i, v in enumerate(_ordered(out.variant))}
+    return out.sort_values(["variant", "measure", "s", "t"], key=lambda c: c.map(order) if c.name == "variant" else c,
+                           kind="stable").reset_index(drop=True)
+
+
+def adaptive_sorting_over_time(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=None, index=None,
+                               baseline_index=None, hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED,
+                               s=None) -> FigureResult | None:
+    """How the network sorts itself over t = 0…200 (F1), from the detailed runs: one line per variant, mean ± 95 % CI over seeds.
+
+    Six panels: the cross-camp weight share, belief assortativity, Leiden modularity, the NMI between communities and
+    camps, and the content and structure tie similarities against their shuffle null (observed − null mean); the focal
+    polarization (the sd of the focal beliefs) is overlaid as dashed lines on a right axis. The expensive measures
+    exist only at every 5th step and in the windows (`trajectories.expensive_steps`). The pressure's steps are shaded.
+    One pressure is drawn: `s`, default the highest pressure that has a detailed run of an adaptive variant; only
+    that pressure's runs are read. Runs are the detailed ones of `sim_dir` and the baseline folder in the base's setup
+    and BN cell (a static variant's network is that of its adaptive partner, `static_adjacency`); a baseline is optional.
+    Descriptive only, no tests. `data` is long, one row per variant, measure, step: `variant`, `s`, `measure`, `t`, `mean`,
+    `ci` (NaN with one seed), `n` (seeds with a value). `hsoc`, `consensus` and `unsettled` have no effect here (the
+    signature is the adaptive items'); the trajectories are cached in `cache_dir/trajectories/`. The name is
+    `adaptive_sorting_over_time` plus the base suffix.
+    """
+    item = "adaptiveSortingOverTime"
+    index = index_folder(sim_dir) if index is None else index
+    if s is None:
+        rows = _detailed_rows(sim_dir, index, baseline, baseline_index, base)
+        if len(rows):
+            labels = rows.apply(variant_label, axis=1)
+            s = float((rows.s[labels != STATIC] if (labels != STATIC).any() else rows.s).max())
+    trajectories = adaptive_trajectories(sim_dir, baseline=baseline, base=base, cache_dir=cache_dir, index=index,
+                                         baseline_index=baseline_index, n_jobs=n_jobs, s=s, item=item)
+    if trajectories is None:
+        return None
+    data = _over_time(trajectories.runs)
+    variants = _ordered(data.variant)
+    colours = _colours(variants)
+    with figure_style(SCRIPT_RC):
+        fig, axes = plt.subplots(2, 3, figsize=(11, 6), sharex=True)
+        for k, (ax, (measure, title)) in enumerate(zip(axes.ravel(), TRAJECTORY_PANELS.items())):
+            twin = ax.twinx()
+            twin.set_label("overlay")
+            if s and s > 0:
+                ax.axvspan(PRESSURE_START, PRESSURE_END, color="0.85", alpha=0.5, lw=0, zorder=0)
+            for variant in variants:
+                for target, name, style in ((ax, measure, dict(lw=2, marker="o", ms=2.5)),
+                                            (twin, OVERLAY, dict(lw=1, ls="--", alpha=0.6))):
+                    part = data[(data.variant == variant) & (data.measure == name)].dropna(subset=["mean"])
+                    if part.empty:
+                        continue
+                    target.plot(part.t, part["mean"], color=colours[variant], label=variant if target is ax else None,
+                                **style)
+                    if target is ax and part.ci.notna().any():
+                        target.fill_between(part.t, part["mean"] - part.ci.fillna(0), part["mean"] + part.ci.fillna(0),
+                                            color=colours[variant], alpha=0.18, lw=0)
+            ax.set_title(title, fontsize=9)
+            if k >= 3:
+                ax.set_xlabel("t")
+            twin.set_ylim(bottom=0)
+            twin.tick_params(labelright=k % 3 == 2, right=k % 3 == 2, labelsize=7)
+            twin.grid(False)
+            if k % 3 == 2:
+                twin.set_ylabel("focal polarization (dashed)", fontsize=8)
+            _style(ax)
+            twin.spines["top"].set_visible(False)
+        axes[0, 0].legend(frameon=False, fontsize=6)
+        fig.suptitle(f"Sorting over time at s = {s:g}, detailed runs, mean ± 95 % CI over seeds "
+                     "(shaded: the pressure; dashed: focal polarization)", fontsize=9)
+        fig.tight_layout()
+    return FigureResult(fig, data, _name("adaptive_sorting_over_time", base))

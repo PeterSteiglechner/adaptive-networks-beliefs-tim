@@ -178,7 +178,7 @@ It indexes `sim_dir` once and attempts, for `base`, in this order:
 - with `tables`: for each μ in `mus`, `table3` for each s > 0 that has runs of the base at that μ (one with fewer
   than `min_seeds` is skipped, with that reason), then `tableA5`, `tableA6`, `tableA7`;
 - the [adaptive analysis](#adaptive-network-analysis), when `baseline` is given or `sim_dir` has adaptive-network runs:
-  `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes`, `adaptiveHysteresis`, `adaptiveCoherence`, `adaptiveFeedback` and `adaptiveMinorities` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
+  `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes`, `adaptiveHysteresis`, `adaptiveCoherence`, `adaptiveFeedback`, `adaptiveMinorities` and `adaptiveSortingOverTime` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
   `tables`) after its tables. Without a `baseline` folder they are skipped (`FigureNotApplicable`); a folder of
   the paper's runs only gets no adaptive items at all.
 
@@ -234,7 +234,7 @@ network statistics, `flag_runs`) → `extract` (`extract`, the cache, `adaptive_
 package when called, so a patch of `anb.analysis.adaptive.extract` takes effect.
 
 ```bash
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveHysteresis,adaptiveCoherence,adaptiveFeedback,adaptiveMinorities,adaptiveState,adaptiveResponseTable
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveHysteresis,adaptiveCoherence,adaptiveFeedback,adaptiveMinorities,adaptiveSortingOverTime,adaptiveState,adaptiveResponseTable
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
@@ -314,6 +314,13 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   with `measure`, `t`, `value`, `n_minority` for every pressure above 0; tests `minority_comparisons(result.data)`).
   They use `compare` (Mann–Whitney on one number per run, Cliff's δ, Holm). Definitions:
   [adaptive-network-analysis.md](adaptive-network-analysis.md#f3-f4-and-f6-coherence-feedback-and-minorities).
+  `adaptive_sorting_over_time` (F1: the sorting measures over t = 0…200 from the **detailed** runs, one line per variant,
+  mean ± 95 % CI over seeds, the pressure shaded, focal polarization dashed; descriptive, no tests; one pressure `s`,
+  by default the highest with an adaptive detailed run; `baseline` is optional; skipped, with a `FigureNotApplicable`,
+  without detailed runs of the base; `data` has `variant`, `s`, `measure`, `t`, `mean`, `ci`, `n`). The per-run frames
+  behind it are `adaptive_trajectories(...)` (subpackage-level: `runs` per step, `agents` per step and agent) and
+  `run_trajectory`, cached per run in `cache_dir/trajectories/`. Definitions:
+  [adaptive-network-analysis.md](adaptive-network-analysis.md#trajectories-and-f1-sorting-over-time).
   The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
   `static` first. `adaptive_pull` takes each variant's lowest pressure (above 0 for the agents), so a variant
   without the global lowest one is still shown.
@@ -571,6 +578,9 @@ def adaptive_feedback(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, ind
                       n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
 def adaptive_minorities(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
                         n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+def adaptive_sorting_over_time(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None,
+                               hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED,
+                               s=None) -> FigureResult | None: ...
 
 # Everything (runner)
 def make_all(sim_dir, out_dir, *, base=PAPER, formats=("png",), figs=None, tables=True, mus=(0.0, 0.005, 0.05),

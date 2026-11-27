@@ -20,7 +20,9 @@ does when the parent runs with `NUMBA_DISABLE_JIT=1` (the kernel would take minu
 `build_adaptive` makes the pair of folders the adaptive analysis (`anb.analysis.adaptive`) reads, a small setup of its
 own (`ADAPTIVE_ENV`: link_prob 0.2, M = 5, N = 40, so a run takes a fraction of a second): a folder of adaptive-network
 runs, one per variant of `ADAPTIVE_VARIANTS` × s ∈ {0, 2, 4} × seeds 0–5 (BN config `adaptive`), and a baseline
-folder of static runs of the same setup (BN configs `adaptive` and `staticlow`). `python tests/sim_folder.py OUT_DIR
+folder of static runs of the same setup (BN configs `adaptive` and `staticlow`). The adaptive folder also has detailed
+runs at s = 2 (`DETAILED_ADAPTIVE`: `homophilic` seeds 0-2, `strength` seeds 0-1) and two static detailed ones
+(`DETAILED_STATIC`), the input of the trajectories. `python tests/sim_folder.py OUT_DIR
 adaptive` builds `OUT_DIR/main` and `OUT_DIR/baseline`.
 """
 
@@ -58,6 +60,9 @@ ADAPTIVE_VARIANTS = {  # label (anb.analysis.adaptive.variant_label) → Adaptiv
     "homophilic·rewire100": dict(rewire_until=100),  # the control of F5: rewiring stops at the onset of the pressure
 }
 ADAPTIVE_PRESSURES = (0, 2, 4)
+DETAILED_ADAPTIVE = {"homophilic": (0, 1, 2), "strength": (0, 1)}  # variant → detailed seeds (s = `DETAILED_PRESSURE`)
+DETAILED_STATIC = (0, 1)  # detailed static runs of the `adaptive` config, in `main/detailed`, as the real sweep has them
+DETAILED_PRESSURE = 2
 ADAPTIVE_SEEDS = tuple(range(6))
 BASELINE_CONFIGS = ("adaptive", "staticlow")
 
@@ -95,14 +100,14 @@ def build(out_dir) -> Path:
     return out_dir
 
 
-def adaptive_testbed(config="adaptive", s=4, network=None, **network_kwargs) -> Testbed:
+def adaptive_testbed(config="adaptive", s=4, network=None, detail=False, **network_kwargs) -> Testbed:
     """A testbed of the `ADAPTIVE_ENV` setup: a static ER network, or an `AdaptiveNetwork` with `network_kwargs`."""
     init_w, eps, mu, fixed = CONFIGS[config]
     agent = ANBAgent(beta=3.0, eps=eps, mu=mu, init_w=init_w, learning_until=101 if fixed else None, tau=1,
                      n_beliefs=ADAPTIVE_ENV["M"])
     kwargs = {"link_prob": ADAPTIVE_ENV["link_prob"], **network_kwargs}
     spec = ModelSpec(agent, network or ErdosRenyiNetwork, kwargs, n_agents=ADAPTIVE_ENV["N"], rho=1 / 3)
-    return Testbed(spec, TestbedConfig(PressureSchedule.single_event(s)))
+    return Testbed(spec, TestbedConfig(PressureSchedule.single_event(s), detail=detail))
 
 
 def build_adaptive(out_dir) -> tuple[Path, Path]:
@@ -113,6 +118,9 @@ def build_adaptive(out_dir) -> tuple[Path, Path]:
             adaptive_testbed("adaptive", s, AdaptiveNetwork, **kwargs).save_ensemble(ADAPTIVE_SEEDS, main)
         for config in BASELINE_CONFIGS:
             adaptive_testbed(config, s).save_ensemble(ADAPTIVE_SEEDS, baseline)
+    for variant, seeds in DETAILED_ADAPTIVE.items():  # every step, for the trajectories (F1)
+        adaptive_testbed("adaptive", DETAILED_PRESSURE, AdaptiveNetwork, True, **ADAPTIVE_VARIANTS[variant]).save_ensemble(seeds, main)
+    adaptive_testbed("adaptive", DETAILED_PRESSURE, None, True).save_ensemble(DETAILED_STATIC, main)
     return main, baseline
 
 
