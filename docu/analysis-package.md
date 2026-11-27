@@ -178,7 +178,7 @@ It indexes `sim_dir` once and attempts, for `base`, in this order:
 - with `tables`: for each μ in `mus`, `table3` for each s > 0 that has runs of the base at that μ (one with fewer
   than `min_seeds` is skipped, with that reason), then `tableA5`, `tableA6`, `tableA7`;
 - the [adaptive analysis](#adaptive-network-analysis), when `baseline` is given or `sim_dir` has adaptive-network runs:
-  `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes`, `adaptiveHysteresis`, `adaptiveCoherence`, `adaptiveFeedback`, `adaptiveMinorities` and `adaptiveSortingOverTime` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
+  `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes`, `adaptiveHysteresis`, `adaptiveCoherence`, `adaptiveFeedback`, `adaptiveMinorities`, `adaptiveSortingOverTime` and `adaptiveExampleLayouts` after the paper's figures, `adaptiveState`, `adaptiveResponseTable` and `adaptiveUnsettledValidation` (with
   `tables`) after its tables. Without a `baseline` folder they are skipped (`FigureNotApplicable`); a folder of
   the paper's runs only gets no adaptive items at all.
 
@@ -234,7 +234,7 @@ network statistics, `flag_runs`) → `extract` (`extract`, the cache, `adaptive_
 package when called, so a patch of `anb.analysis.adaptive.extract` takes effect.
 
 ```bash
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveHysteresis,adaptiveCoherence,adaptiveFeedback,adaptiveMinorities,adaptiveSortingOverTime,adaptiveState,adaptiveResponseTable
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveHysteresis,adaptiveCoherence,adaptiveFeedback,adaptiveMinorities,adaptiveSortingOverTime,adaptiveExampleLayouts,adaptiveState,adaptiveResponseTable,adaptiveUnsettledValidation
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
@@ -321,6 +321,17 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   behind it are `adaptive_trajectories(...)` (subpackage-level: `runs` per step, `agents` per step and agent) and
   `run_trajectory`, cached per run in `cache_dir/trajectories/`. Definitions:
   [adaptive-network-analysis.md](adaptive-network-analysis.md#trajectories-and-f1-sorting-over-time).
+  `adaptive_example_layouts` (F7: one **detailed** run drawn as a network at t = 0, 100, 150 and 200, a force-directed layout
+  per time point with a fixed `layout_seed`, agents coloured by focal belief and marked by response type; descriptive; the
+  run is `variant` / `s` / `seed`, by default the first adaptive variant at its highest pressure and lowest seed;
+  `data` has a row per time point and agent: `file`, `variant`, `s`, `seed`, `t`, `id`, `pos_x`, `pos_y`, `x_focal`,
+  `response`, `strength`; skipped, with a `FigureNotApplicable`, without detailed runs or when the run asked for is
+  missing) and the table `adaptive_unsettled_validation` (`adaptive_unsettled_validation.tex`: on the detailed runs, the
+  agents the ensemble shortcut flags `unsettled` (sign of the t = 91–100 window mean against t = 100) against the true
+  flag (t = 91 against t = 100) per variant and cell; `data` has the agent counts `both`, `window_only`, `true_only`,
+  `neither`, `disagree`, `disagree_share` and the same per run, `runs_*`; skipped without detailed runs). Pure helpers
+  at the subpackage level: `response_labels`, `unsettled_flags`, `layout_positions`. Definitions:
+  [adaptive-network-analysis.md](adaptive-network-analysis.md#f7-and-the-unsettled-validation).
   The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
   `static` first. `adaptive_pull` takes each variant's lowest pressure (above 0 for the agents), so a variant
   without the global lowest one is still shown.
@@ -581,6 +592,12 @@ def adaptive_minorities(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, i
 def adaptive_sorting_over_time(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None,
                                hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED,
                                s=None) -> FigureResult | None: ...
+def adaptive_example_layouts(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None,
+                             hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED, s=None, variant=None,
+                             seed=None, layout_seed=LAYOUT_SEED) -> FigureResult | None: ...
+def adaptive_unsettled_validation(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None,
+                                  hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED,
+                                  s=None) -> LatexTable | None: ...
 
 # Everything (runner)
 def make_all(sim_dir, out_dir, *, base=PAPER, formats=("png",), figs=None, tables=True, mus=(0.0, 0.005, 0.05),

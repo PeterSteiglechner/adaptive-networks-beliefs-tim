@@ -542,3 +542,31 @@ standard errors over the seeds of the pressure `s` (default: the highest with an
 pressure is read). Descriptive: with ~10 detailed seeds no test is run. Skipped, with a `FigureNotApplicable`, when the base
 has no detailed runs.
 
+### F7 and the unsettled validation
+
+Both read the detailed runs, are descriptive (no tests) and skip, with a `FigureNotApplicable`, a base without detailed runs.
+
+**F7, `adaptive_example_layouts`**: the network of one detailed run at t = 0, 100, 150 and 200 as in the paper's Fig. 2.
+Four panels, one force-directed layout (Fruchterman–Reingold, `layout_positions`) per time point, drawn with the same
+`layout_seed` (default 0), so the figure is the same on every call; the start positions come from that seed alone, so the
+panels start alike, but the layouts are not aligned: positions are comparable within a panel, not across panels. Ties have
+a width and opacity proportional to their weight, agents are coloured by focal belief and marked by response type.
+The response type is the paper's, fixed per agent: window means of t = 91–100, 141–150, 191–200 (`response_labels`;
+before < 0 and during ≥ 0 and after ≥ 0 is compliant, − + − resilient, − − − resistant, − − + latecompliant, all others
+`aligned`; a mean of exactly 0 counts as positive). **The run** is chosen among the detailed runs of the base cell by
+`variant`, `s` and `seed`; the default is deterministic: the first adaptive variant in the variants' order (`homophilic`,
+`strength`, `split`, a null after its rule; `static` only when nothing else exists), at its highest pressure, its lowest
+seed. A static run's network is its adaptive partner's (`static_adjacency`). Which run is typical is a judgement; pick
+`variant` / `seed` for the illustration the thesis needs. Layouts depend on the networkx version; the figure should not hinge
+on exact coordinates.
+
+**`adaptive_unsettled_validation`**: the ensemble CSV has no t = 91–100 beliefs, so the extract's `unsettled_agents` counts
+the agents whose focal sign differs between the window mean (the 95.5 row) and t = 100. On a detailed run both are
+available per agent: the **window-mean flag** (sign of the t = 91–100 mean against the sign at t = 100, `unsettled_flags`)
+and the **true flag** (sign at t = 91 against the sign at t = 100, the comparison the shortcut stands for). A belief of
+exactly 0 has sign 0 and is not flagged. Per (variant, cell) the table counts the agents with both flags (`both`), only
+the shortcut's (`window_only`, false alarms), only the true one (`true_only`, misses) or neither; these four add up to
+`agents` (= runs × N), `disagree` is `window_only` + `true_only`. Per run the same four counts of runs (`runs_*`), a run
+being flagged by a source when at least `unsettled` agents are (default 1, as `flag_runs`). Pressure acts only from t = 101,
+so every pressure of one seed gives the same counts; `s` restricts the runs anyway. The figure to cite is `disagree_share`
+for the agents and `runs_window_only` + `runs_true_only` out of `runs` for the run flag the figures use.

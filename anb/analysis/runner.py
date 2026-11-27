@@ -10,8 +10,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from .adaptive import (adaptive_archetypes, adaptive_coherence, adaptive_feedback, adaptive_hysteresis, adaptive_minorities,
-                       adaptive_pull, adaptive_response_table, adaptive_responses, adaptive_sorting_over_time,
-                       adaptive_state)
+                       adaptive_example_layouts, adaptive_pull, adaptive_response_table, adaptive_responses,
+                       adaptive_sorting_over_time, adaptive_state, adaptive_unsettled_validation)
 from .bnmetrics import fig4, fig5, figA4
 from .index import index_folder
 from .load import Loader
@@ -25,8 +25,8 @@ from .timeseries import fig2
 
 FIGURES = ("fig2", "fig3", "figA3", "fig4", "fig5", "figA4", "fig6", "figA7", "figA8", "adaptiveResponses",
            "adaptivePull", "adaptiveArchetypes", "adaptiveHysteresis", "adaptiveCoherence", "adaptiveFeedback",
-           "adaptiveMinorities", "adaptiveSortingOverTime")
-TABLES = ("table3", "tableA5", "tableA6", "tableA7", "adaptiveState", "adaptiveResponseTable")
+           "adaptiveMinorities", "adaptiveSortingOverTime", "adaptiveExampleLayouts")
+TABLES = ("table3", "tableA5", "tableA6", "tableA7", "adaptiveState", "adaptiveResponseTable", "adaptiveUnsettledValidation")
 FIG2_CONFIGS = ("adaptive", "staticlow", "statichigh")  # Fig. 2, A1, A2
 MUS = (0.0, 0.005, 0.05)  # Fig. 4, A5, A6 (and their tables)
 
@@ -85,7 +85,8 @@ def _items(index, base: Baseline, mus, min_seeds: int, with_adaptive: bool = Fal
                   _Item("adaptiveCoherence", adaptive_coherence, adaptive=True),
                   _Item("adaptiveFeedback", adaptive_feedback, adaptive=True),
                   _Item("adaptiveMinorities", adaptive_minorities, adaptive=True),
-                  _Item("adaptiveSortingOverTime", adaptive_sorting_over_time, adaptive=True)]
+                  _Item("adaptiveSortingOverTime", adaptive_sorting_over_time, adaptive=True),
+                  _Item("adaptiveExampleLayouts", adaptive_example_layouts, adaptive=True)]
     for mu in mus:
         mu = float(mu)
         levels = sorted({_level(s) for s in runs(index, replace(base, mu=mu)).s if s > 0})
@@ -95,7 +96,8 @@ def _items(index, base: Baseline, mus, min_seeds: int, with_adaptive: bool = Fal
                                                                           ("tableA7", tableA7))]
     if with_adaptive:
         items += [_Item("adaptiveState", adaptive_state, adaptive=True),
-                  _Item("adaptiveResponseTable", adaptive_response_table, adaptive=True)]
+                  _Item("adaptiveResponseTable", adaptive_response_table, adaptive=True),
+                  _Item("adaptiveUnsettledValidation", adaptive_unsettled_validation, adaptive=True)]
     return items
 
 
@@ -127,8 +129,8 @@ def make_all(sim_dir, out_dir, *, base: Baseline = PAPER, formats=("png",), figs
     or `"error: <message>"`, and is printed as a summary. Warnings are still emitted. An unexpected error in one
     item is warned about with its traceback (`FigureFailed`) and the other items still run; `strict=True` raises it.
 
-    The adaptive analysis (`anb.analysis.adaptive`: `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes`, `adaptiveHysteresis`, `adaptiveCoherence`, `adaptiveFeedback`, `adaptiveMinorities`, `adaptiveSortingOverTime`, and with `tables`
-    `adaptiveState`, `adaptiveResponseTable`) is attempted when `baseline`, a folder of the static runs, is given or
+    The adaptive analysis (`anb.analysis.adaptive`: `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes`, `adaptiveHysteresis`, `adaptiveCoherence`, `adaptiveFeedback`, `adaptiveMinorities`, `adaptiveSortingOverTime`, `adaptiveExampleLayouts`, and with `tables`
+    `adaptiveState`, `adaptiveResponseTable`, `adaptiveUnsettledValidation`) is attempted when `baseline`, a folder of the static runs, is given or
     `sim_dir` has adaptive-network runs (`phi > 0`); without `baseline` the items are then skipped. A folder of the
     paper's runs only has no adaptive items in its report. Their extracts are cached in `out_dir/cache/` and read
     with `n_jobs` workers; `hsoc` (`"sum"` or `"mean"`) is the form of the `Hsoc` column the static baseline recorded
@@ -155,8 +157,8 @@ def make_all(sim_dir, out_dir, *, base: Baseline = PAPER, formats=("png",), figs
 def _wants_adaptive(figs, tables: bool) -> bool:
     """Whether an adaptive item is asked for (so the baseline folder is worth indexing)."""
     names = {"adaptiveResponses", "adaptivePull", "adaptiveArchetypes", "adaptiveHysteresis", "adaptiveCoherence",
-             "adaptiveFeedback", "adaptiveMinorities", "adaptiveSortingOverTime",
-             *(("adaptiveState", "adaptiveResponseTable") if tables else ())}
+             "adaptiveFeedback", "adaptiveMinorities", "adaptiveSortingOverTime", "adaptiveExampleLayouts",
+             *(("adaptiveState", "adaptiveResponseTable", "adaptiveUnsettledValidation") if tables else ())}
     return figs is None or bool(names & set([figs] if isinstance(figs, str) else figs))
 
 

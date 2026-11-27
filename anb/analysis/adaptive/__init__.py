@@ -8,7 +8,8 @@ two figures.
 
 The subpackage, in import order: `labels` (variant names and their order), `measures` (the numbers of a run and its
 flags, the per-agent measures), `static_network` (a static run's adjacency), `extract` (the single-time extract, the cache, `adaptive_runs`), `stats` (comparisons, per-run summaries),
-`trajectories` (the per-step measures of the detailed runs, cached per run), `figures` and `tables`.
+`trajectories` (the per-step measures of the detailed runs, cached per run), `examples` (F7, the example run's layouts, and the
+`unsettled` validation table), `figures` and `tables`.
 
 What the ensemble output stores decides two things:
 
@@ -30,6 +31,8 @@ from typing import NamedTuple
 from .extract import (AGENT_TIMES, BEFORE, CACHE_VERSION, COLUMNS, HSOC, ONSET, RESPONSE_COLUMNS, SETUP_FIELDS, SNAPSHOTS, T_END,
                       Extract, _base_cell, _cache_file, _cell_name, _extract_run, _fingerprint, _in_setup,
                       _is_adaptive, _name, _not_applicable, adaptive_runs, extract)
+from .examples import (LAYOUT_SEED, LAYOUT_TIMES, RESPONSE_MARKERS, adaptive_example_layouts, adaptive_unsettled_validation,
+                       layout_positions, response_labels, unsettled_flags)
 from .figures import (PALETTE, _colours, _style, adaptive_archetypes, adaptive_coherence, adaptive_feedback,
                       adaptive_hysteresis, adaptive_minorities, adaptive_pull, adaptive_responses,
                       adaptive_sorting_over_time)
