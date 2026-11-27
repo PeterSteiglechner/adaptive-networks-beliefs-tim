@@ -7,8 +7,8 @@ Both read the **detailed** runs (every step t = 0…200) and are descriptive: no
   (`response_labels`), in the style of the paper's Fig. 2.
 - `adaptive_unsettled_validation`: the ensemble CSV has no t = 91–100 beliefs, so an agent is called unsettled there when
   the focal sign of its window mean (the 95.5 row) differs from its sign at t = 100. A detailed run has the true steps, so
-  `unsettled_flags` gives both that flag and the true one (the sign at t = 91 against t = 100); the table counts how often
-  they disagree.
+  `unsettled_flags` gives both that flag and the true one (any step of the window t = 91-100 whose sign differs from the
+  sign at t = 100); the table counts how often they disagree.
 """
 
 from pathlib import Path
@@ -64,14 +64,17 @@ def unsettled_flags(times, x, window=WINDOWS[0]) -> tuple[np.ndarray, np.ndarray
     """Per agent, `(window_flag, true_flag)` of the unsettled test on the `window` (default t = 91–100).
 
     `window_flag` is what the ensemble extract can see: the focal sign of the window mean differs from the sign at the
-    window's end (t = 100). `true_flag` is the test with the real steps: the sign at the window's start (t = 91)
-    differs from the one at its end. A belief of exactly 0 has sign 0 and is never flagged. Raises `ValueError` when
-    the window has no step.
+    window's end (t = 100). `true_flag` is the test with the real steps: any step of the window (t = 91..100) has a
+    focal sign opposite to the sign at the window's end, so an agent that flips and returns inside the window is flagged
+    although its endpoints agree. (The window-mean flag implies it: a mean of the opposite sign needs a step of the
+    opposite sign. The shortcut can miss, never raise a false alarm.) A belief of exactly 0 has sign 0 and is never
+    flagged. Raises `ValueError` when the window has no step.
     """
     x, times = np.asarray(x, float), np.asarray(times)
     mean = _window_mean(times, x, window)
-    first, last = (x[times == t][0] for t in window)
-    return np.sign(mean) * np.sign(last) < 0, np.sign(first) * np.sign(last) < 0
+    steps = x[(times >= window[0]) & (times <= window[1])]
+    last = x[times == window[1]][0]
+    return np.sign(mean) * np.sign(last) < 0, (np.sign(steps) * np.sign(last) < 0).any(0)
 
 
 def layout_positions(adjacency, seed: int = LAYOUT_SEED) -> np.ndarray:
@@ -209,8 +212,8 @@ def adaptive_unsettled_validation(sim_dir, *, baseline=None, base: Baseline = PA
 
     An ensemble CSV has no t = 91–100 beliefs, only the window mean, so its extract flags an agent when the focal sign of
     the window mean differs from the sign at t = 100. A detailed run has every step: the table compares that
-    **window-mean flag** with the **true flag** (the sign at t = 91 against the sign at t = 100, the comparison the shortcut
-    stands for) on the detailed runs of `sim_dir` and the baseline folder in the base's setup and BN cell (`s` keeps one
+    **window-mean flag** with the **true flag** (any step of t = 91-100 with a focal sign opposite to the sign at t = 100,
+    the test the shortcut stands for) on the detailed runs of `sim_dir` and the baseline folder in the base's setup and BN cell (`s` keeps one
     pressure; pressure only acts from t = 101, so every pressure of a seed gives the same counts). Per (variant, cell)
     `data` has `runs`, `agents` and the agents in each of `both` flags, `window_only` (the shortcut's false alarm),
     `true_only` (what it misses) and `neither` (these four add up to `agents`), `disagree` (`window_only` +

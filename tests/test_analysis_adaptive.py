@@ -684,3 +684,20 @@ def test_the_same_folder_as_main_and_baseline_does_not_count_runs_twice(adaptive
 
     assert len(once) == n == len(split)
     assert not once.duplicated(["file", "seed", "s"]).any()
+
+
+@pytest.mark.parametrize("name", ["NULL_SHUFFLES", "LEIDEN_RUNS", "SORTING_SEED", "FRUSTRATION_MIN_WEIGHT"])
+def test_the_cache_fingerprint_changes_with_the_measure_settings(name, tmp_path, monkeypatch):
+    import importlib
+    measures = importlib.import_module("anb.analysis.adaptive.measures")
+    fingerprint = importlib.import_module("anb.analysis.adaptive.extract")._fingerprint
+
+    path = tmp_path / "run.csv"
+    path.write_text("t\n")
+    rows = [{"path": str(path)}]
+    before = fingerprint(rows, "sum")
+    assert before == fingerprint(rows, "sum")
+
+    monkeypatch.setattr(measures, name, getattr(measures, name) + 1)
+
+    assert fingerprint(rows, "sum") != before

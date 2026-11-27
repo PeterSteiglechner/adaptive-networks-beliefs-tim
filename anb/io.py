@@ -50,6 +50,12 @@ MAX_DECIMALS = 8
 RHO_ONE_THIRD = 1 / 3
 
 
+def is_rho_one_third(v) -> bool:
+    """Whether `v` is the paper's rho: 1/3, or 0.33 as its file name rounds it (both are named `rho0.33`)."""
+    v = float(v)
+    return abs(v - RHO_ONE_THIRD) < 1e-12 or abs(v - 0.33) < 1e-12
+
+
 def lossless(v, places: int, name: str) -> str:
     """`v` with `places` decimals if that is exact to `NAME_TOLERANCE`, else the fewest more decimals (up to
     `MAX_DECIMALS`) that are. `ValueError` when no such name exists. `-inf` is written `-inf`; `+inf`, NaN raise."""
@@ -66,7 +72,7 @@ def lossless(v, places: int, name: str) -> str:
 
 
 def _rho_text(v) -> str:
-    return "0.33" if abs(float(v) - RHO_ONE_THIRD) < 1e-12 else lossless(v, 2, "rho")
+    return "0.33" if is_rho_one_third(v) else lossless(v, 2, "rho")
 
 
 def adaptive_suffix(params: dict) -> str:
@@ -95,7 +101,11 @@ def adaptive_suffix(params: dict) -> str:
     if a["w_min"] != ADAPTIVE_DEFAULTS["w_min"]:
         out += f"_wmin{lossless(a['w_min'], 3, 'w_min')}"
     out += "_dense" if a["discovery"] == "dense" else ""
-    out += f"_rewire{int(a['rewire_until'])}" if a["rewire_until"] is not None else ""
+    if a["rewire_until"] is not None:
+        try:
+            out += f"_rewire{int(a['rewire_until'])}"
+        except (ValueError, OverflowError):
+            raise ValueError(f"rewire_until={a['rewire_until']} has no filename (it must be a finite step count)") from None
     out += f"_tol{lossless(a['tolerance'], 2, 'tolerance')}" if a["tolerance"] is not None else ""
     out += f"_floor{lossless(a['floor'], 2, 'floor')}" if a["floor"] != 0 else ""
     out += f"_cost{lossless(a['cost'], 3, 'cost')}" if a["cost"] != 0 else ""
@@ -117,8 +127,45 @@ def legacy_filename(params: dict, detail: bool) -> str:
     `_detailed`); with `phi = 0` they add nothing, so the name is the static run's.
 
     Raises `ValueError` for parameters legacy can't name: a missing key (any network but Erdős–Rényi), an
-    extra one (`learning_until` ≠ 101, a `fixed` mask, other network kwargs) or a per-agent value.
+    extra one (`learning_until` ≠ 101, a `fixed` mask, other network kwargs) or a per-agent value. Also for a name
+    `parse_filename` would not read back as the same parameters (a negative `mu`, `floor`, `cost` or `tolerance`,
+    `rewire_until` < 0, an `ext_strength` or `seed` that prints in exponent form, a `floor` that rounds to 0 ...): the
+    name is parsed and must give back every numeric parameter to within `NAME_TOLERANCE` (rho = 1/3 as 0.33 aside) and
+    the same name again.
     """
+    name = _legacy_filename(params, detail)
+    _check_round_trip(name, params, detail)
+    return name
+
+
+def _check_round_trip(name: str, params: dict, detail: bool) -> None:
+    """`ValueError` unless `parse_filename(name)` gives back `params` (numbers within `NAME_TOLERANCE`, rho = 1/3 aside)
+    and naming the parsed parameters again gives `name`."""
+    try:
+        cell, seed = parse_filename(name)
+    except ValueError:
+        raise ValueError(f"{name!r} is not read back by parse_filename; check the values of {_values(params)}") from None
+    wanted = {**SIZE_DEFAULTS, **ADAPTIVE_DEFAULTS, **params}
+    for k, got in {**cell, "seed": seed}.items():
+        want = wanted[k]
+        if k == "rho" and is_rho_one_third(want):
+            ok = got == RHO_ONE_THIRD
+        elif isinstance(got, (str, bool)) or got is None or want is None:
+            ok = got == want
+        else:
+            ok = got == want or abs(float(got) - float(want)) < NAME_TOLERANCE
+        if not ok:
+            raise ValueError(f"{k}={want!r} is named {name!r}, which reads back as {k}={got!r}")
+    if _legacy_filename({**cell, "seed": seed}, detail) != name:
+        raise ValueError(f"{name!r} does not read back as the same name; check the values of {_values(params)}")
+
+
+def _values(params: dict) -> str:
+    return ", ".join(f"{k}={v!r}" for k, v in params.items())
+
+
+def _legacy_filename(params: dict, detail: bool) -> str:
+    """`legacy_filename` without the round-trip check."""
     known = (*LEGACY_PARAM_COLUMNS, *FILENAME_ONLY_PARAMS)
     adaptive = adaptive_suffix(params)
     params = {**SIZE_DEFAULTS, **{k: v for k, v in params.items() if k not in ADAPTIVE_DEFAULTS}}

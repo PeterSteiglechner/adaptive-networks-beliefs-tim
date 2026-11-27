@@ -425,8 +425,9 @@ with edges (0.5, −0.1, 0.4) have one frustrated edge in three (1/3) and 0.1 of
 
 **F2, `adaptive_archetypes`** places each response type in the network at t = 100: local homophily, strength, `Hpers` and
 frustration of the agents of each type (and of the aligned ones), per variant. One number per run (the mean over the
-agents of that type), at each variant's lowest pressure above 0 (the response types need a pressure; t = 100 does not
-depend on it), flagged runs included. The tests are `archetype_comparisons`: `compare` between variants on those run
+agents of that type), at the lowest pressure above 0 that all the variants of the cell share (the response types need a
+pressure; t = 100 does not depend on it; the tests ignore `s`, so the variants must sit at the same one; with no common
+pressure, the one most variants have is used and the others are left out), flagged runs included. The tests are `archetype_comparisons`: `compare` between variants on those run
 numbers (Mann–Whitney, Cliff's δ, Holm over the response types of a pair and measure), not on agents, so the pseudo-replication
 of 100 agents per run never enters. The extract cache version is now 4 (see the next section).
 
@@ -488,8 +489,8 @@ are missing; F4 also when the base cell has no `rewire_until` = 100 run.
 of a (variant, BN cell) are split into thirds of their belief-network frustration at t = 100 (`low` = coherent, `high` =
 conflicted; see `tertiles`: ties share a label). Per run and tertile: `homophily` = the mean local homophily at t = 100
 of the agents in the tertile (NaN agents left out), and `resistant_share` = resistant agents over the misaligned agents
-of the tertile (NaN with no misaligned agent). The runs are the base cell's at each variant's lowest pressure above 0,
-as in F2. If coherent agents resist because of their clusters, both measures are higher in the `low` tertile; if the
+of the tertile (NaN with no misaligned agent). The runs are the base cell's at the lowest pressure above 0 that its
+variants share, as in F2. If coherent agents resist because of their clusters, both measures are higher in the `low` tertile; if the
 resistance gap survives where the homophily gap is small (static, where the network doesn't sort), it is not the clusters.
 `coherence_comparisons` tests `low` against `high` per variant and measure, Holm over the variants.
 
@@ -563,7 +564,10 @@ on exact coordinates.
 **`adaptive_unsettled_validation`**: the ensemble CSV has no t = 91–100 beliefs, so the extract's `unsettled_agents` counts
 the agents whose focal sign differs between the window mean (the 95.5 row) and t = 100. On a detailed run both are
 available per agent: the **window-mean flag** (sign of the t = 91–100 mean against the sign at t = 100, `unsettled_flags`)
-and the **true flag** (sign at t = 91 against the sign at t = 100, the comparison the shortcut stands for). A belief of
+and the **true flag** (any step of t = 91–100 with a focal sign opposite to the sign at t = 100: an agent that flips and
+returns inside the window counts, though its endpoints agree; the shortcut stands for this test). A mean of the opposite
+sign needs such a step, so the true flag is implied by the window-mean flag in a detailed run and `window_only` is 0 there;
+the shortcut can only miss (`true_only`). A belief of
 exactly 0 has sign 0 and is not flagged. Per (variant, cell) the table counts the agents with both flags (`both`), only
 the shortcut's (`window_only`, false alarms), only the true one (`true_only`, misses) or neither; these four add up to
 `agents` (= runs × N), `disagree` is `window_only` + `true_only`. Per run the same four counts of runs (`runs_*`), a run
@@ -589,8 +593,14 @@ What to keep in mind when reading or citing any of the adaptive items:
   t = 150 value of the extract (focal belief, camps, `homophily150`, `frustration150`, the sorting measures at 150) comes from
   the mean of t = 141–150 and can differ from the value at t = 150 itself. The network at 150 is the real snapshot. Detailed
   runs (F1, F7, the validation table) have every step.
-- **Unsettled is a shortcut.** On ensemble runs it compares the 95.5 window mean with t = 100, not t = 91 with t = 100;
-  `adaptive_unsettled_validation` measures the difference on the detailed runs.
+- **Unsettled is a shortcut.** On ensemble runs it compares the 95.5 window mean with t = 100, not every step of t = 91–100
+  with t = 100; `adaptive_unsettled_validation` measures the difference on the detailed runs.
+- **The `*_1` columns use t = 0 beliefs.** The run frame has network columns at t = 1 (the `.npz` has that snapshot), but an
+  ensemble CSV has no t = 1 row, so the belief-dependent ones (`cross_share_1`, `assort_1`, ...) are computed with the
+  beliefs of t = 0. Read them as the network after one step against the initial beliefs.
+- **`leiden_communities` resets igraph's random generator.** igraph's generator is set to a seeded one for the Leiden runs and
+  afterwards to igraph's default (the `random` module), not to whatever a caller had set before. Code that sets its own
+  igraph generator must set it again after calling the sorting measures.
 - **Focal polarization** is the population standard deviation (ddof 0) of the agents' focal beliefs at one time (F1, dashed).
 - **F4 measures the camps at each time**: `homophily150 − homophily100` uses the focal signs of t = 150 for the t = 150 share,
   so an agent that complied is measured in the camp it joined.

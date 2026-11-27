@@ -176,7 +176,7 @@ def leiden_communities(a, *, n_runs: int = LEIDEN_RUNS, seed: int = SORTING_SEED
     """`(modularity, membership)` of the best of `n_runs` Leiden runs (igraph, modularity objective) on the weighted network `a`.
 
     The modularity is Newman's weighted one of the returned partition. The runs share one generator seeded with `seed`
-    (igraph draws from its own: the previous one is put back afterwards), so the result is reproducible for one igraph
+    (igraph draws from its own; afterwards it is reset to igraph's default, the `random` module, not to a generator the caller had set), so the result is reproducible for one igraph
     version; Leiden is not deterministic across versions. `(NaN, one community)` for a network without tie weight.
     """
     a = np.asarray(a, float)

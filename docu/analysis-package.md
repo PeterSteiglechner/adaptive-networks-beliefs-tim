@@ -328,7 +328,7 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   `response`, `strength`; skipped, with a `FigureNotApplicable`, without detailed runs or when the run asked for is
   missing) and the table `adaptive_unsettled_validation` (`adaptive_unsettled_validation.tex`: on the detailed runs, the
   agents the ensemble shortcut flags `unsettled` (sign of the t = 91–100 window mean against t = 100) against the true
-  flag (t = 91 against t = 100) per variant and cell; `data` has the agent counts `both`, `window_only`, `true_only`,
+  flag (any step of t = 91–100 against the sign at t = 100) per variant and cell; `data` has the agent counts `both`, `window_only`, `true_only`,
   `neither`, `disagree`, `disagree_share` and the same per run, `runs_*`; skipped without detailed runs). Pure helpers
   at the subpackage level: `response_labels`, `unsettled_flags`, `layout_positions`. Definitions:
   [adaptive-network-analysis.md](adaptive-network-analysis.md#f7-and-the-unsettled-validation).

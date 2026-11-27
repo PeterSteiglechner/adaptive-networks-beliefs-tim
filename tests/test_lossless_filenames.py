@@ -4,7 +4,7 @@ Only rho = 1/3 is written lossy (`rho0.33`). A sweep whose configurations share 
 import pytest
 
 from anb.agents import ANBAgent
-from anb.io import legacy_filename, parse_filename
+from anb.io import is_rho_one_third, legacy_filename, parse_filename
 from anb.model import ModelSpec
 from anb.networks import ErdosRenyiNetwork
 from anb.testbed import PressureSchedule, Testbed, TestbedConfig, check_unique_names
@@ -143,3 +143,37 @@ def test_save_ensemble_with_an_unnameable_value_raises_before_writing(tmp_path):
     with pytest.raises(ValueError, match="mu"):
         make_testbed(0.123456785).save_ensemble([1], tmp_path)
     assert not any(tmp_path.iterdir())
+
+
+# The round-trip guard: a name that parse_filename can't read back as the same parameters is refused
+
+_BASE = dict(link_prob=0.1, init_w=0.2, beta=3.0, rho=1 / 3, eps=1.0, mu=0.0, fixedBNat100=False, ext_strength=2,
+             seed=1, lam=0.0, n_events=1)
+
+
+@pytest.mark.parametrize("change", [
+    dict(mu=-0.5), dict(ext_strength=1e-5), dict(phi=0.05, rewire_until=-1), dict(phi=0.05, floor=-0.2),
+    dict(phi=0.05, floor=1e-12), dict(phi=0.05, cost=-0.05), dict(phi=0.05, tolerance=-0.1),
+    dict(phi=0.05, w_min=1e-12, floor=0.2, tolerance=0.3, budget="other"),
+], ids=lambda c: ",".join(f"{k}={v}" for k, v in c.items()))
+def test_legacy_filename_refuses_a_name_that_does_not_read_back(change):
+    with pytest.raises(ValueError):
+        legacy_filename({**_BASE, **change}, False)
+
+
+def test_legacy_filename_says_which_value_is_the_problem():
+    with pytest.raises(ValueError, match="mu"):
+        legacy_filename({**_BASE, "mu": -0.5}, False)
+    with pytest.raises(ValueError, match="floor"):
+        legacy_filename({**_BASE, "phi": 0.05, "floor": 1e-12}, False)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_rewire_until_without_an_integer_has_a_clear_error(bad):
+    with pytest.raises(ValueError, match="rewire_until"):
+        legacy_filename({**_BASE, "phi": 0.05, "rewire_until": bad}, False)
+
+
+def test_rho_one_third_and_its_rounded_name_value_are_the_documented_exception():
+    assert legacy_filename({**_BASE, "rho": 0.33}, False) == legacy_filename(_BASE, False)
+    assert is_rho_one_third(1 / 3) and is_rho_one_third(0.33) and not is_rho_one_third(0.34)

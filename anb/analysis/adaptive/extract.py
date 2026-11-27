@@ -15,8 +15,10 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
+from ...io import RHO_ONE_THIRD, is_rho_one_third
 from ..index import index_folder
 from ..select import CONFIG_FIELDS, PAPER, Baseline, FigureNotApplicable
+from . import measures as _measures
 from .labels import STATIC, variant_label
 from .static_network import ADAPTIVE_COLUMNS, static_adjacency
 from .measures import (CONSENSUS, MISALIGNED, UNSETTLED, _belief_stats, _net_stats, _snapshot, belief_frustration,
@@ -35,6 +37,8 @@ BEFORE, ONSET, T_END = 95.5, 100.0, 200.0
 DURING = 145.5  # the window mean of t = 141-150: the ensemble CSV's only rows between t = 100 and t = 200
 AGENT_TIMES = {100: ONSET, 150: DURING, 200: T_END}  # the agent measures' times -> the CSV row their beliefs come from
 CACHE_VERSION = 4  # 4: the run frame's sorting measures at t = 100/150/200; 3: every agent in the frame, its t = 100/150/200 measures; 2: static runs' real network
+
+MEASURE_SETTINGS = ("NULL_SHUFFLES", "LEIDEN_RUNS", "SORTING_SEED", "FRUSTRATION_MIN_WEIGHT")  # `measures` constants the cached columns depend on
 
 
 class Extract(NamedTuple):
@@ -78,7 +82,7 @@ def _extract_run(row: dict, hsoc: str, adaptive_index=None):
     x100 = x[ONSET]
     # focal signs that differ between the t = 91-100 window mean and t = 100 (the window rows themselves aren't stored)
     record["unsettled_agents"] = int((np.sign(before.x_focal.to_numpy()) * np.sign(x100) < 0).sum())
-    rho = 1 / 3 if round(float(row["rho"]), 2) == 0.33 else float(row["rho"])
+    rho = RHO_ONE_THIRD if is_rho_one_third(row["rho"]) else float(row["rho"])
     if static:  # the real network, constant over time: the same numbers as an adaptive run's
         times = [*SNAPSHOTS[:3], 150, SNAPSHOTS[3]]
         adjacency = np.broadcast_to(static_adjacency(row, adaptive_index, n_nbs=by_t[0.0].n_nbs.to_numpy(float)),
@@ -157,8 +161,11 @@ def _partners(adaptive_index):
 
 
 def _fingerprint(rows: list[dict], hsoc: str) -> str:
-    """A hash of the extract's inputs: each run's file (and snapshot file) name, size and mtime, and the way it's read."""
-    digest = hashlib.sha1(f"{CACHE_VERSION}|{hsoc}".encode())
+    """A hash of the extract's inputs: each run's file (and snapshot file) name, size and mtime, the way it's read and the
+    measure settings the cached columns depend on (`MEASURE_SETTINGS`, read when called, so an edited constant
+    invalidates the cache; `MINORITY_HOMOPHILY` isn't cached here)."""
+    settings = "|".join(f"{name}={getattr(_measures, name)}" for name in MEASURE_SETTINGS)
+    digest = hashlib.sha1(f"{CACHE_VERSION}|{hsoc}|{settings}".encode())
     for row in rows:
         path = Path(row["path"])
         for file in (path, path.with_suffix(".npz")):
@@ -189,7 +196,8 @@ def extract(sim_dir, *, cache_dir=None, index=None, adaptive_index=None, hsoc="s
     `"mean"`) names the form of the `Hsoc` column and no longer changes anything. Adaptive runs without their `.npz` are left out with a warning. `n_jobs` > 1 reads
     the CSVs in parallel (joblib).
 
-    The cache is one file per folder, valid while the names, sizes and mtimes of all the files and `hsoc` are the same;
+    The cache is one file per folder, valid while the names, sizes and mtimes of all the files, `hsoc` and the measure
+    settings (`MEASURE_SETTINGS`) are the same;
     a changed folder is read again and the file replaced.
     """
     if hsoc not in HSOC:

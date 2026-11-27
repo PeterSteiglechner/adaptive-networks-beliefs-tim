@@ -314,3 +314,30 @@ def test_make_all_without_a_baseline_reports_the_archetypes_as_skipped(adaptive_
         report = make_all(main_dir, tmp_path / "out", base=BASE, figs=["adaptiveArchetypes"])
 
     assert report["adaptiveArchetypes"].startswith("skipped: ") and "baseline" in report["adaptiveArchetypes"]
+
+
+# The comparisons ignore the pressure, so the variants must be cut at the same one
+
+@pytest.fixture
+def lacking_pressure_two(adaptive_dirs, tmp_path):
+    from anb.analysis import variant_label
+    from anb.io import parse_filename
+    main, baseline = adaptive_dirs
+    folder = tmp_path / "lacking2"
+    folder.mkdir()
+    for path in main.iterdir():
+        if path.suffix in (".csv", ".npz"):
+            cell = parse_filename(path.with_suffix(".csv"))[0]
+            if cell["ext_strength"] == 2 and variant_label(cell) == "strength":
+                continue
+        (folder / path.name).symlink_to(path)
+    return folder, baseline
+
+
+def test_archetypes_and_coherence_cut_every_variant_at_one_shared_pressure(lacking_pressure_two):
+    folder, baseline = lacking_pressure_two
+    for result in (adaptive.adaptive_archetypes(folder, baseline=baseline, base=BASE),
+                   adaptive.adaptive_coherence(folder, baseline=baseline, base=BASE)):
+        data = result.data
+        assert "strength" in set(data.variant)
+        assert set(data.s) == {4}  # strength lacks 2; all variants are compared at 4, not at their own lowest

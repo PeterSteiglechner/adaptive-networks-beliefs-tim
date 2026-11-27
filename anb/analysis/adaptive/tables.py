@@ -23,7 +23,7 @@ def adaptive_state(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=
 
     Cross-camp weight share, mean strength, density, components, belief assortativity, extreme share, consensus,
     H_soc and the maximum weight ever (`STATE_LABELS`), from the lowest pressure present (t = 100 doesn't depend on
-    the pressure). Static runs have strength and density from their degrees and no components or assortativity.
+    the pressure). Static runs have their real network (`static_adjacency`), so the same measures as adaptive runs.
     The other parameters are `adaptive_runs`'. `data`: the DataFrame
     (variants × `(statistic, "mean" | "sd")`). The name is `adaptive_state` plus the base suffix.
     """

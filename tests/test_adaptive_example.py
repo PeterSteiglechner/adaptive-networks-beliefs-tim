@@ -87,10 +87,19 @@ def test_the_window_mean_flag_and_the_true_flag_of_toy_agents():
     x = np.ones((201, 4))
     x[91, 0], x[92:101, 0] = -1, 1  # mean > 0 and x(100) > 0, but x(91) < 0: only the true flag
     x[91:100, 1], x[100, 1] = -1, 1  # mean < 0, x(100) > 0, x(91) < 0: both flags
-    x[91, 2], x[92:100, 2], x[100, 2] = 1, -1, 1  # mean < 0, x(100) > 0, x(91) > 0: only the window mean's flag
+    x[91, 2], x[92:100, 2], x[100, 2] = 1, -1, 1  # mean < 0, x(100) > 0: both flags (steps 92-99 disagree with x(100))
     window, true = examples.unsettled_flags(TIMES, x)  # agent 3 is steady: neither
 
-    assert list(window) == [False, True, True, False] and list(true) == [True, True, False, False]
+    assert list(window) == [False, True, True, False] and list(true) == [True, True, True, False]
+
+
+def test_the_true_flag_sees_a_flip_that_returns_inside_the_window_not_just_its_endpoints():
+    x = np.ones((201, 3))
+    x[95:99, 0] = -1  # flips at t = 95, back by t = 99: x(91) and x(100) agree, the mean is still positive
+    x[95:99, 1] = 0  # exactly 0 is nobody's camp: not a flip
+    window, true = examples.unsettled_flags(TIMES, x)
+
+    assert list(true) == [True, False, False] and list(window) == [False, False, False]
 
 
 def test_a_belief_of_exactly_zero_is_never_flagged():
@@ -237,9 +246,9 @@ def test_the_validation_counts_equal_a_hand_count_from_the_detailed_files(adapti
         csv = pd.read_csv(row["path"]).sort_values(["t", "id"])
         window = csv[csv.t.between(91, 100)].groupby("id").x_focal.mean()
         x100 = csv[csv.t == 100].set_index("id").x_focal
-        x91 = csv[csv.t == 91].set_index("id").x_focal
+        steps = csv[csv.t.between(91, 100)].pivot(index="id", columns="t", values="x_focal")
         flagged = np.sign(window) * np.sign(x100) < 0
-        true = np.sign(x91) * np.sign(x100) < 0
+        true = (np.sign(steps).mul(np.sign(x100), axis=0) < 0).any(axis=1)
         totals["both"] += int((flagged & true).sum())
         totals["window_only"] += int((flagged & ~true).sum())
         totals["true_only"] += int((~flagged & true).sum())

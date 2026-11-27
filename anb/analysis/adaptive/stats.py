@@ -91,8 +91,23 @@ def _state(runs: pd.DataFrame, base: Baseline) -> pd.DataFrame:
     return out.reindex(_ordered(out.index))
 
 
-def _lowest(frame: pd.DataFrame, positive: bool = False) -> pd.DataFrame:
-    """The rows of `frame` at each variant's own lowest pressure (the lowest above 0 with `positive`, where it has one)."""
+def _lowest(frame: pd.DataFrame, positive: bool = False, shared: bool = False) -> pd.DataFrame:
+    """The rows of `frame` at each variant's own lowest pressure (the lowest above 0 with `positive`, where it has one).
+
+    With `shared` (for the figures whose tests compare variants and ignore `s`): per cell, the one lowest pressure above
+    0 that all its variants have, so the compared variants sit at the same pressure. When no pressure is common to all,
+    the one most variants have (the lowest among ties) is used and the variants without it are left out of that cell.
+    """
+    if shared:
+        keep = []
+        for _, group in frame.groupby("cell", observed=True):
+            used = group[group.s > 0] if positive else group
+            if used.empty:
+                keep.append(group)
+                continue
+            counts = used.groupby("s").variant.nunique()
+            keep.append(group[group.s == counts[counts == counts.max()].index.min()])
+        return pd.concat(keep) if keep else frame
     s = frame.s.where(frame.s > 0) if positive else frame.s
     lowest = s.groupby(frame.variant).transform("min")
     lowest = lowest.fillna(frame.s.groupby(frame.variant).transform("min"))
@@ -127,10 +142,10 @@ RESPONSE_ORDER = (*MISALIGNED, "aligned")
 
 
 def _archetypes(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.DataFrame:
-    """Per run of the base cell (at each variant's lowest pressure above 0), response type and measure: the mean over
+    """Per run of the base cell (at the lowest pressure above 0 that its variants share), response type and measure: the mean over
     the agents of that type at t = 100. Long: the run's identifiers, `resp`, `measure`, `value`, `n_agents`, and the
     run's `consensus` and `unsettled` flags."""
-    agents = _lowest(_base_cell(agents, base), positive=True)
+    agents = _lowest(_base_cell(agents, base), positive=True, shared=True)
     keys = ["variant", "cell", "file", "s", "seed", "resp"]
     grouped = agents.groupby(keys, observed=True)
     means = grouped[list(ARCHETYPE_MEASURES.values())].mean()
@@ -291,11 +306,11 @@ COHERENCE_TERTILES = ("low", "mid", "high")  # of the belief-network frustration
 
 
 def _coherence(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.DataFrame:
-    """Per run of the base cell (at each variant's lowest pressure above 0), frustration tertile and measure: the mean
+    """Per run of the base cell (at the lowest pressure above 0 that its variants share), frustration tertile and measure: the mean
     local homophily at t = 100 of the agents in the tertile, and the share of its misaligned agents that is resistant
     (NaN without one). Long: the run's identifiers, `tertile`, `measure`, `value`, `n_agents`, `n_misaligned` and the
     run's `consensus` and `unsettled` flags."""
-    agents = _lowest(_base_cell(agents, base), positive=True)
+    agents = _lowest(_base_cell(agents, base), positive=True, shared=True)
     agents = agents[agents.frustration_tertile100.notna()].assign(
         tertile=lambda f: f.frustration_tertile100.astype(str), _mis=lambda f: f.resp != "aligned",
         _res=lambda f: f.resp == "resistant")
