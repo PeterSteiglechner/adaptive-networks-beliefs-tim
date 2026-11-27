@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+import sim_folder
+
 NOTEBOOK = Path(__file__).parents[1] / "notebooks" / "demo.ipynb"
 TESTBED_NOTEBOOK = NOTEBOOK.with_name("testbed.ipynb")
 ANALYSIS_NOTEBOOK = NOTEBOOK.with_name("analysis.ipynb")
@@ -56,14 +58,15 @@ def test_analysis_notebook_is_committed_with_outputs_cleared():
 
 
 def test_analysis_notebook_runs_top_to_bottom_on_the_synthetic_folder(sim_dir, tmp_path):
-    # The cell tagged `parameters` sets the folders; an injected cell right after it points them at the fixture
-    # (as papermill would), so the notebook's own defaults still run.
+    # The cell tagged `parameters` sets the folders and the base config; an injected cell right after it points them at
+    # the fixture (as papermill would), so the notebook's own cells still run. The base is the paper's: the notebook's own
+    # base is for its adaptive runs, which the paper's synthetic folder doesn't have.
     tagged = [k for k, cell in enumerate(code_cells(ANALYSIS_NOTEBOOK))
               if "parameters" in cell["metadata"].get("tags", [])]
     assert len(tagged) == 1
     out_dir = tmp_path / "figs"
     sources = code_sources(ANALYSIS_NOTEBOOK)
-    sources.insert(tagged[0] + 1, f"SIM_DIR = Path({str(sim_dir)!r})\nOUT_DIR = Path({str(out_dir)!r})")
+    sources.insert(tagged[0] + 1, f"SIM_DIR = Path({str(sim_dir)!r})\nOUT_DIR = Path({str(out_dir)!r})\nBASE = Baseline()")
 
     proc = run_as_script(sources, tmp_path)
 
@@ -72,3 +75,20 @@ def test_analysis_notebook_runs_top_to_bottom_on_the_synthetic_folder(sim_dir, t
     assert (out_dir / "fig2_adaptive_t100.png").is_file()
     assert (out_dir / "tables" / "table3_s4.tex").is_file()
     assert not (out_dir / "fig2_adaptive_t100.pdf").exists()  # PNG only by default
+
+
+def test_analysis_notebook_runs_its_adaptive_cells_on_the_adaptive_folders(tmp_path):
+    # The adaptive part draws every figure and table on the adaptive fixture (adaptive runs, static baseline, detailed runs).
+    main, baseline = sim_folder.build_adaptive(tmp_path / "sim")
+    tagged = next(k for k, cell in enumerate(code_cells(ANALYSIS_NOTEBOOK)) if "parameters" in cell["metadata"].get("tags", []))
+    out_dir = tmp_path / "figs"
+    sources = code_sources(ANALYSIS_NOTEBOOK)
+    env = sim_folder.ADAPTIVE_ENV
+    sources.insert(tagged + 1, f"SIM_DIR = Path({str(main)!r})\nBASELINE_DIR = Path({str(baseline)!r})\nOUT_DIR = Path({str(out_dir)!r})\n"
+                               f"BASE = Baseline(link_prob={env['link_prob']}, M={env['M']}, N={env['N']})")
+    sources = [s for s in sources if "make_all(" not in s]  # the adaptive fixture is no paper folder; make_all has its own tests
+
+    proc = run_as_script(sources, tmp_path)
+
+    assert proc.returncode == 0, proc.stderr
+    assert "FigureNotApplicable: adaptive" not in proc.stderr, proc.stderr  # every adaptive item drew its figure or table

@@ -58,6 +58,8 @@ with a `FigureNotApplicable` warning. One function per paper figure/table, `make
 `notebooks/analysis.ipynb`. The scripts stay frozen as its reference. `docu/analysis-package.md` is the reference
 (applicability rules, names, signatures; its "Reference" stubs are checked by `tests/test_analysis_docs.py`), and
 `tests/test_old_vs_new_*.py` (slow) compare it with the scripts on `simOut_old_model`.
+The adaptive-network analysis (F1–F7, the all-agent extract, trajectories) is the subpackage `anb/analysis/adaptive/`,
+documented in `docu/adaptive-network-analysis.md` (definitions, caveats) and `docu/analysis-package.md`.
 
 **Configuring a run means editing source.** The swept parameters (`param_combis` =
 `[link_prob, init_w, beta, rho, eps, mu, fixedBNat100]`, `pressures`, `seeds`, `detail`) are set in the

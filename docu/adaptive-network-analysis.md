@@ -570,3 +570,31 @@ the shortcut's (`window_only`, false alarms), only the true one (`true_only`, mi
 being flagged by a source when at least `unsettled` agents are (default 1, as `flag_runs`). Pressure acts only from t = 101,
 so every pressure of one seed gives the same counts; `s` restricts the runs anyway. The figure to cite is `disagree_share`
 for the agents and `runs_window_only` + `runs_true_only` out of `runs` for the run flag the figures use.
+
+### Caveats in one place
+
+What to keep in mind when reading or citing any of the adaptive items:
+
+- **Leiden is not deterministic across igraph versions**, even with the fixed seed: `modularity` and `nmi` (extract, F5,
+  F1) can differ in later digits, or in the partition, between machines and versions. Do not hinge a conclusion on exact
+  values. Layouts of F7 likewise depend on the networkx version.
+- **The ρ = 1/3 name.** Runs use ρ = 1/3 and their file names carry `rho0.33`. The index reads `rho0.33` back as exactly 1/3
+  (`anb.io.parse_filename`) and the base config writes it as `rho=0.33` (`PAPER.rho`), which matches; the name is rounded
+  to two decimals, so a run with a different ρ that rounds to 0.33 would not be told apart by its name.
+- **The static baseline changed.** Static runs get their real network (`static_adjacency`) instead of the degree-based
+  reconstruction, so the static rows of `adaptive_state` and the extract differ from older output on purpose (see "Static runs
+  get their real network"). A folder whose seeds were not drawn the package's way, such as the legacy `simOut_old_model`,
+  raises `NetworkMismatch`.
+- **t = 150 is a window mean.** The ensemble CSV holds t = 0, 100, 200 and the window means 95.5 / 145.5 / 195.5, so every
+  t = 150 value of the extract (focal belief, camps, `homophily150`, `frustration150`, the sorting measures at 150) comes from
+  the mean of t = 141–150 and can differ from the value at t = 150 itself. The network at 150 is the real snapshot. Detailed
+  runs (F1, F7, the validation table) have every step.
+- **Unsettled is a shortcut.** On ensemble runs it compares the 95.5 window mean with t = 100, not t = 91 with t = 100;
+  `adaptive_unsettled_validation` measures the difference on the detailed runs.
+- **Focal polarization** is the population standard deviation (ddof 0) of the agents' focal beliefs at one time (F1, dashed).
+- **F4 measures the camps at each time**: `homophily150 − homophily100` uses the focal signs of t = 150 for the t = 150 share,
+  so an agent that complied is measured in the camp it joined.
+- **Statistics are on runs, never on agents**: each figure reduces the agents of a run to one number before testing
+  (Mann–Whitney, Cliff's δ, Holm). F1 and F7 are descriptive. Flagged runs (consensus, unsettled) are kept in F2–F6.
+- **Caches** (`extract` and `trajectories`) live in `out_dir/cache`, never in the simulation folder, and are rebuilt when a
+  file or the extract's `CACHE_VERSION` changes.
