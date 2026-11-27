@@ -171,3 +171,78 @@ def archetype_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFr
         return pd.DataFrame(columns=["comparison", "a", "b", "measure", "cell", "resp", "n_a", "n_b", "mean_a",
                                      "mean_b", "cliffs_delta", "p", "p_holm"])
     return pd.concat(parts, ignore_index=True)
+
+
+# F5: hysteresis, one number per run
+
+HYSTERESIS_MEASURES = {  # measure -> (its label, the times it is read at); the column of the run frame is `<measure>_<t>`
+    "cross_share": ("cross-camp weight share", (100, 150, 200)),
+    "assort": ("belief assortativity", (100, 150, 200)),
+    "modularity": ("Leiden modularity", (100, 150, 200)),
+    "nmi": ("NMI communities vs camps", (100, 150, 200)),
+    "content_excess": ("tie similarity in content, observed − null", (100, 150, 200)),
+    "structure_excess": ("tie similarity in structure, observed − null", (100, 150, 200)),
+    "rel_change": (r"$\|A_t - A_{100}\| / \|A_{100}\|$", (150, 200)),
+}
+HYSTERESIS_CONTROL = "rewire100"  # the control: the variant's label has this token, rewiring stops at t = 100
+
+
+def _is_control(label: str) -> bool:
+    return HYSTERESIS_CONTROL in label.split(SEP)
+
+
+def _continuing(label: str) -> str:
+    """The label of the variant that keeps rewiring: `label` without the control token."""
+    return SEP.join(token for token in label.split(SEP) if token != HYSTERESIS_CONTROL)
+
+
+def _hysteresis(runs: pd.DataFrame, base: Baseline) -> pd.DataFrame:
+    """Per run of the base cell under pressure (s > 0), measure and time: the network measure. Long: the run's
+    identifiers, `measure`, `t`, `value` and its `consensus` and `unsettled` flags."""
+    cell = _base_cell(runs, base)
+    cell = cell[cell.s > 0]
+    keys = ["variant", "cell", "file", "s", "seed", "consensus", "unsettled"]
+    parts = []
+    for measure, (_, times) in HYSTERESIS_MEASURES.items():
+        for t in times:
+            part = cell[keys].copy()
+            part["measure"], part["t"], part["value"] = measure, t, cell[f"{measure}_{t}"].to_numpy(float)
+            parts.append(part)
+    long = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=[*keys, "measure", "t", "value"])
+    order = {v: i for i, v in enumerate(_ordered(long.variant))}
+    rank = {m: i for i, m in enumerate(HYSTERESIS_MEASURES)}
+    long = long.assign(_v=long.variant.map(order), _m=long.measure.map(rank)).sort_values(
+        ["_v", "_m", "t", "s", "seed"], kind="stable").drop(columns=["_v", "_m"])
+    return long.reset_index(drop=True)
+
+
+def hysteresis_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFrame:
+    """The tests behind F5: `compare` of the per-run values of `data` (`adaptive_hysteresis(...).data`) between a variant and
+    its control.
+
+    Each control variant (its label has the token `rewire100`: rewiring stops at t = 100) is compared with the
+    variant that keeps rewiring, for each measure and, per (cell, pressure, time), by Mann–Whitney on one number per run
+    with Cliff's δ (positive when the continuing variant is larger). Holm's correction runs over the cells,
+    pressures and times of one pair and measure. Pairs without both variants are left out, and groups with fewer than
+    `min_runs` runs on a side. Columns: `comparison`, `a` (continuing), `b` (control), `measure`, `cell`, `s`, `t`, then
+    `compare`'s (`n_a`, `n_b`, `mean_a`, `mean_b`, `cliffs_delta`, `p`, `p_holm`).
+    """
+    parts = []
+    labels = set(data.variant)
+    for b_label in sorted(label for label in labels if _is_control(label)):
+        a_label = _continuing(b_label)
+        if a_label not in labels:
+            continue
+        for measure in dict.fromkeys(data.measure):
+            part = data[data.measure == measure]
+            result = compare(part[part.variant == a_label], part[part.variant == b_label], "value",
+                             by=("cell", "s", "t"), min_runs=min_runs)
+            result.insert(0, "measure", measure)
+            result.insert(0, "b", b_label)
+            result.insert(0, "a", a_label)
+            result.insert(0, "comparison", f"{a_label} vs {b_label}")
+            parts.append(result)
+    if not parts:
+        return pd.DataFrame(columns=["comparison", "a", "b", "measure", "cell", "s", "t", "n_a", "n_b", "mean_a",
+                                     "mean_b", "cliffs_delta", "p", "p_holm"])
+    return pd.concat(parts, ignore_index=True)

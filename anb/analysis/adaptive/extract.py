@@ -20,7 +20,8 @@ from ..select import CONFIG_FIELDS, PAPER, Baseline, FigureNotApplicable
 from .labels import STATIC, variant_label
 from .static_network import ADAPTIVE_COLUMNS, static_adjacency
 from .measures import (CONSENSUS, MISALIGNED, UNSETTLED, _belief_stats, _net_stats, _snapshot, belief_frustration,
-                       flag_runs, isolated, local_homophily, strength, tertiles)
+                       flag_runs, isolated, local_homophily, relative_change, sorting_measures, strength,
+                       tertiles)
 
 _pkg = sys.modules[__package__]  # the subpackage, where a monkeypatched `extract` / `_extract_run` lives
 
@@ -33,7 +34,7 @@ SNAPSHOTS = (0, 1, 100, 200)
 BEFORE, ONSET, T_END = 95.5, 100.0, 200.0
 DURING = 145.5  # the window mean of t = 141-150: the ensemble CSV's only rows between t = 100 and t = 200
 AGENT_TIMES = {100: ONSET, 150: DURING, 200: T_END}  # the agent measures' times -> the CSV row their beliefs come from
-CACHE_VERSION = 3  # 3: every agent in the frame, its t = 100/150/200 measures; 2: static runs' real network
+CACHE_VERSION = 4  # 4: the run frame's sorting measures at t = 100/150/200; 3: every agent in the frame, its t = 100/150/200 measures; 2: static runs' real network
 
 
 class Extract(NamedTuple):
@@ -95,8 +96,17 @@ def _extract_run(row: dict, hsoc: str, adaptive_index=None):
         snapshot = _snapshot(adjacency, times, t)
         if snapshot is not None:
             record.update(_net_stats(snapshot, x[float(t)] if float(t) in x else x[0.0], str(t)))
-    density150 = _snapshot(adjacency, times, 150)
-    record["density_150"] = np.nan if density150 is None else (density150 > 0).sum() / (len(x100) * (len(x100) - 1))
+    snapshot150 = _snapshot(adjacency, times, 150)  # t = 150's beliefs are the window mean of t = 141-150
+    if snapshot150 is not None:
+        record.update(_net_stats(snapshot150, by_t[DURING].x_focal.to_numpy(float), "150"))
+    for tag, stored in AGENT_TIMES.items():  # sorting of the network by the beliefs of that time (`measures.sorting_measures`)
+        rows = by_t[stored]
+        beliefs = rows[[c for c in rows.columns if c.isdigit()]].to_numpy(float)
+        edges = rows[[c for c in rows.columns if _is_edge(c)]].to_numpy(float)
+        record.update({f"{name}_{tag}": value for name, value in sorting_measures(
+            adjacency[times.index(tag)], rows.x_focal.to_numpy(float), beliefs, edges).items()})
+        if tag != 100:
+            record[f"rel_change_{tag}"] = relative_change(a100, adjacency[times.index(tag)])
     record["maxw_all"] = adjacency.max()
     s0 = adjacency[0].sum(1)
     ok = s0 > 0

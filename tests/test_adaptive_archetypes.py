@@ -144,7 +144,7 @@ def test_a_cache_of_an_older_version_is_not_reused(adaptive_dirs, tmp_path, monk
 
     fresh = extract(folder, cache_dir=cache)
 
-    assert adaptive.CACHE_VERSION == 3 and n > 0
+    assert adaptive.CACHE_VERSION == 4 and n > 0
     assert len(calls) == n  # the old cache was ignored: every run is read again
     assert "frustration100" in fresh.agents.columns
     extract(folder, cache_dir=cache)

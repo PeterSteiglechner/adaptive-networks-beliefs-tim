@@ -7,10 +7,11 @@ import pandas as pd
 from ..output import FigureResult
 from ..select import PAPER, Baseline
 from ..style import SCRIPT_RC, figure_style
-from .extract import _base_cell, _name, adaptive_runs
+from .extract import _base_cell, _name, _not_applicable, adaptive_runs
 from .labels import _ordered
 from .measures import CONSENSUS, RESPONSES, UNSETTLED
-from .stats import ARCHETYPE_LABELS, RESPONSE_ORDER, _archetypes, _lowest, _responses, _state
+from .stats import (ARCHETYPE_LABELS, HYSTERESIS_MEASURES, RESPONSE_ORDER, _archetypes, _continuing, _hysteresis, _is_control, _lowest,
+                    _responses, _state)
 
 # The dataviz default slots; the first four are the old script's colours of static, homophilic, budget, null.
 PALETTE = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#8e5bd6", "#d6457a", "#3aa8c4", "#7a7a7a")
@@ -172,3 +173,58 @@ def adaptive_archetypes(sim_dir, *, baseline=None, base: Baseline = PAPER, cache
                      "mean ± 95 % CI over runs", fontsize=9)
         fig.tight_layout()
     return FigureResult(fig, data, _name("adaptive_archetypes", base))
+
+
+def adaptive_hysteresis(sim_dir, *, baseline=None, base: Baseline = PAPER, cache_dir=None, index=None, baseline_index=None,
+                        hsoc="sum", n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None:
+    """Does the pressure leave a lasting rewiring? The network at t = 100, 150 and 200 against `rewire_until100` (F5).
+
+    One panel per measure: the cross-camp weight share, belief assortativity, Leiden modularity, NMI of the communities
+    against the camps, both tie similarities minus their shuffle null, and the relative change
+    ‖A_t − A₁₀₀‖ / ‖A₁₀₀‖ of the adjacency (t = 150, 200). One line per variant over t (mean over runs with a 95 %
+    interval, 1.96 × the standard error); the control variants, whose label has the token `rewire100` (rewiring stops
+    at t = 100, so the network is frozen while the beliefs move), are dashed. The lines are each variant's highest
+    pressure; `data` holds every pressure above 0 of the base cell, long, one row per run, measure and time: `variant`,
+    `cell`, `file`, `s`, `seed`, `measure`, `t`, `value`, `consensus`, `unsettled`. The tests (Mann–Whitney per run, Holm)
+    are `hysteresis_comparisons(result.data)`. `None`, with a `FigureNotApplicable`, when no run of the base cell has
+    `rewire_until` = 100 (the control) or the inputs of `adaptive_runs` are missing. The name is `adaptive_hysteresis`
+    plus the base suffix; the other parameters are `adaptive_runs`'.
+    """
+    extracted = adaptive_runs(sim_dir, baseline=baseline, base=base, item="adaptiveHysteresis",
+                              cache_dir=cache_dir, index=index, baseline_index=baseline_index, hsoc=hsoc,
+                              n_jobs=n_jobs, consensus=consensus, unsettled=unsettled)
+    if extracted is None:
+        return None
+    data = _hysteresis(extracted.runs, base)
+    if not any(_is_control(v) for v in set(data.variant)):
+        _not_applicable("adaptiveHysteresis", "no runs with rewire_until = 100 (the control: rewiring stops at the "
+                                             "onset of the pressure) under pressure in the base's BN cell")
+        return None
+    variants = _ordered(data.variant)
+    colours = _colours([v for v in variants if not _is_control(v)])
+    top = data.groupby("variant").s.max()
+    with figure_style(SCRIPT_RC):
+        fig, axes = plt.subplots(2, 4, figsize=(13, 6), sharex=True)
+        axes = axes.ravel()
+        for ax, (measure, (label, times)) in zip(axes, HYSTERESIS_MEASURES.items()):
+            for variant in variants:
+                control = _is_control(variant)
+                part = data[(data.variant == variant) & (data.measure == measure) & (data.s == top[variant])]
+                grouped = part.groupby("t").value
+                mean, sem = grouped.mean(), grouped.sem().fillna(0.0)
+                if mean.dropna().empty:
+                    continue
+                key = _continuing(variant)
+                colour = colours.get(key, "#7a7a7a")
+                ax.errorbar(mean.index, mean.to_numpy(), yerr=1.96 * sem.to_numpy(), color=colour, marker="o", ms=4,
+                            lw=2, capsize=0, ls="--" if control else "-", label=variant)
+            ax.set_title(label, fontsize=9)
+            ax.set_xticks([100, 150, 200])
+            _style(ax)
+        for ax in axes[len(HYSTERESIS_MEASURES):]:
+            ax.axis("off")
+        axes[0].legend(frameon=False, fontsize=6)
+        fig.suptitle("Hysteresis: the network at t = 100, 150, 200 at each variant's highest pressure, dashed = "
+                     "rewiring stops at 100, mean ± 95 % CI over runs", fontsize=9)
+        fig.tight_layout()
+    return FigureResult(fig, data, _name("adaptive_hysteresis", base))

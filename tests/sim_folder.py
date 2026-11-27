@@ -55,6 +55,7 @@ ADAPTIVE_VARIANTS = {  # label (anb.analysis.adaptive.variant_label) → Adaptiv
     "strength": dict(budget="strength"),
     "strength·null": dict(budget="strength", null=True),
     "split·tol0.3": dict(budget="split", tolerance=0.3),
+    "homophilic·rewire100": dict(rewire_until=100),  # the control of F5: rewiring stops at the onset of the pressure
 }
 ADAPTIVE_PRESSURES = (0, 2, 4)
 ADAPTIVE_SEEDS = tuple(range(6))

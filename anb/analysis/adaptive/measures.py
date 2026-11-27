@@ -5,6 +5,9 @@ arrays; degenerate input (an empty network, an isolated agent, an agent without 
 instead of an error.
 """
 
+import random
+
+import igraph
 import numpy as np
 import pandas as pd
 from scipy.sparse.csgraph import connected_components
@@ -25,6 +28,19 @@ def _belief_stats(x, tag):
             f"consensus_{tag}": max(np.mean(x > 0), np.mean(x < 0)), f"var_{tag}": np.var(x)}
 
 
+def weighted_assortativity(a, x) -> float:
+    """Newman's weighted assortativity of the values `x` across the ties `a`; NaN without tie weight or without variance."""
+    a, x = np.asarray(a, float), np.asarray(x, float)
+    total = a.sum()
+    if not total > 0:
+        return np.nan
+    s = a.sum(1)
+    mean = (s @ x) / total
+    covariance = (a * np.outer(x - mean, x - mean)).sum() / total
+    variance = (s * (x - mean) ** 2).sum() / total
+    return float(covariance / variance) if variance > 1e-15 else np.nan
+
+
 def _net_stats(a, x, tag):
     """The network numbers of the adjacency `a` with focal beliefs `x` (the camps are x's signs)."""
     n = len(x)
@@ -35,11 +51,7 @@ def _net_stats(a, x, tag):
     out = {f"density_{tag}": (a > 0).sum() / (n * (n - 1)), f"strength_{tag}": s.mean(), f"maxw_{tag}": a.max(),
            f"cross_share_{tag}": (a * opposite).sum() / total if total > 0 else np.nan,
            f"isolated_{tag}": np.mean(s == 0), f"assort_{tag}": np.nan}
-    if total > 0:  # Newman's weighted assortativity of x across the links
-        mean = (s @ x) / total
-        covariance = (a * np.outer(x - mean, x - mean)).sum() / total
-        variance = (s * (x - mean) ** 2).sum() / total
-        out[f"assort_{tag}"] = covariance / variance if variance > 0 else np.nan
+    out[f"assort_{tag}"] = weighted_assortativity(a, x)
     out[f"components_{tag}"] = connected_components(a > 0, directed=False)[0]
     return out
 
@@ -131,3 +143,165 @@ def flag_runs(runs: pd.DataFrame, *, consensus: float = CONSENSUS, unsettled: in
         out[f"{name}_sh"] = (out[name] / out.misaligned.where(out.misaligned > 0)).where(usable)
     out["changed_sh"] = out.compliant_sh + out.resilient_sh
     return out
+
+
+# Run-level sorting: communities, tie similarity, the shuffle null
+
+SORTING_SEED = 0  # the seed of the Leiden runs and of the shuffles (the run's time is added for the shuffles)
+LEIDEN_RUNS = 10  # Leiden is run this often per network; the best modularity is kept
+NULL_SHUFFLES = 20
+
+
+def leiden_communities(a, *, n_runs: int = LEIDEN_RUNS, seed: int = SORTING_SEED):
+    """`(modularity, membership)` of the best of `n_runs` Leiden runs (igraph, modularity objective) on the weighted network `a`.
+
+    The modularity is Newman's weighted one of the returned partition. The runs share one generator seeded with `seed`
+    (igraph draws from its own: the previous one is put back afterwards), so the result is reproducible for one igraph
+    version; Leiden is not deterministic across versions. `(NaN, one community)` for a network without tie weight.
+    """
+    a = np.asarray(a, float)
+    n = len(a)
+    if n == 0 or not (a > 0).any():
+        return np.nan, np.zeros(n, dtype=int)
+    graph = igraph.Graph.Weighted_Adjacency(np.where(a > 0, a, 0.0).tolist(), mode="max", attr="weight", loops=False)
+    generator = random.Random(seed)
+    igraph.set_random_number_generator(generator)
+    try:
+        best, best_q = None, -np.inf
+        for _ in range(n_runs):
+            membership = graph.community_leiden(objective_function="modularity", weights="weight", n_iterations=-1).membership
+            q = graph.modularity(membership, weights="weight")
+            if q > best_q + 1e-12:
+                best, best_q = membership, q
+    finally:
+        igraph.set_random_number_generator(random)  # igraph's default: the `random` module
+    return float(best_q), np.asarray(best, dtype=int)
+
+
+def _entropy(labels) -> float:
+    _, counts = np.unique(labels, return_counts=True)
+    p = counts / counts.sum()
+    return float(-(p * np.log(p)).sum())
+
+
+def nmi(u, v) -> float:
+    """Normalised mutual information of two labelings, 2 I(u; v) / (H(u) + H(v)); NaN when either has a single label."""
+    u, v = np.asarray(u), np.asarray(v)
+    if len(u) == 0 or len(u) != len(v):
+        return np.nan
+    hu, hv = _entropy(u), _entropy(v)
+    if hu <= 0 or hv <= 0:
+        return np.nan
+    _, ui = np.unique(u, return_inverse=True)
+    _, vi = np.unique(v, return_inverse=True)
+    joint = np.zeros((ui.max() + 1, vi.max() + 1))
+    np.add.at(joint, (ui, vi), 1)
+    joint /= joint.sum()
+    pu, pv = joint.sum(1, keepdims=True), joint.sum(0, keepdims=True)
+    nonzero = joint > 0
+    mutual = float((joint[nonzero] * np.log(joint[nonzero] / (pu @ pv)[nonzero])).sum())
+    return float(np.clip(2 * mutual / (hu + hv), 0.0, 1.0))
+
+
+def camp_nmi(membership, x, a=None) -> float:
+    """NMI between the communities `membership` and the focal-sign camps of `x`.
+
+    Agents without a camp (belief 0) and, when the adjacency `a` is given, agents without tie weight are left out.
+    NaN when one camp or one community is left.
+    """
+    membership, camp = np.asarray(membership), np.sign(np.asarray(x, float))
+    keep = camp != 0
+    if a is not None:
+        keep &= np.asarray(a, float).sum(1) > 0
+    return nmi(membership[keep], camp[keep])
+
+
+def _weighted_tie_mean(a, similarity) -> float:
+    """The tie weights' average of the pairwise `similarity` matrix over the ties; NaN pairs are left out, NaN if none is left."""
+    a = np.asarray(a, float)
+    weight = np.where(np.triu(np.ones(a.shape, bool), 1) & (a > 0) & np.isfinite(similarity), a, 0.0)
+    total = weight.sum()
+    return float((weight * np.nan_to_num(similarity)).sum() / total) if total > 0 else np.nan
+
+
+def _cosine_matrix(v) -> np.ndarray:
+    norm = np.linalg.norm(v, axis=1)
+    unit = v / np.where(norm > 0, norm, np.nan)[:, None]
+    return unit @ unit.T
+
+
+def _correlation_matrix(v) -> np.ndarray:
+    centred = v - v.mean(1, keepdims=True)
+    norm = np.linalg.norm(centred, axis=1)
+    norm = np.where(norm > 1e-12, norm, np.nan)
+    unit = centred / norm[:, None]
+    return unit @ unit.T
+
+
+def tie_similarity_content(a, beliefs) -> float:
+    """The tie weights' average of the cosine of the two agents' belief vectors (`beliefs`: a row of M beliefs per agent).
+
+    Ties with an all-zero belief vector at an end are left out; NaN without tie weight or without a usable tie.
+    """
+    return _weighted_tie_mean(a, _cosine_matrix(np.asarray(beliefs, float))) if len(a) else np.nan
+
+
+def tie_similarity_structure(a, edges) -> float:
+    """The tie weights' average of the Pearson correlation of the two agents' belief-network edge weights (`edges`: a row of
+    the M(M-1)/2 weights per agent). Ties with an agent whose edge weights are all equal are left out; NaN without a usable tie."""
+    edges = np.asarray(edges, float)
+    return _weighted_tie_mean(a, _correlation_matrix(edges)) if len(a) and edges.shape[1] > 1 else np.nan
+
+
+def _sorting_values(a, x, beliefs, edges):
+    return (weighted_assortativity(a, x), tie_similarity_content(a, beliefs), tie_similarity_structure(a, edges))
+
+
+NULL_MEASURES = ("assort", "content", "structure")
+
+
+def shuffle_null(a, x, beliefs, edges, *, n_shuffles: int = NULL_SHUFFLES, seed: int = SORTING_SEED) -> dict:
+    """Assortativity and the two tie similarities against the null of beliefs shuffled over the fixed network.
+
+    The agents' focal beliefs `x`, belief vectors `beliefs` and belief-network edges `edges` are permuted together
+    (a belief network goes with its beliefs) over the nodes of `a`, `n_shuffles` times, from `np.random.default_rng(seed)`.
+    For each of `assort`, `content` (`tie_similarity_content`) and `structure` (`tie_similarity_structure`) the dict has
+    `<name>_observed`, `<name>_null_mean`, `<name>_null_sd` (sample sd over the shuffles) and `<name>_excess`
+    (observed minus the null mean). NaN where the measure is NaN for the observed network or for every shuffle.
+    """
+    x, beliefs, edges = (np.asarray(v, float) for v in (x, beliefs, edges))
+    rng = np.random.default_rng(seed)
+    observed = _sorting_values(a, x, beliefs, edges)
+    null = np.full((n_shuffles, 3), np.nan)
+    for k in range(n_shuffles):
+        order = rng.permutation(len(x))
+        null[k] = _sorting_values(a, x[order], beliefs[order], edges[order])
+    out = {}
+    for j, name in enumerate(NULL_MEASURES):
+        finite = null[np.isfinite(null[:, j]), j]
+        mean = float(finite.mean()) if len(finite) else np.nan
+        sd = float(finite.std(ddof=1)) if len(finite) > 1 else np.nan
+        out.update({f"{name}_observed": observed[j], f"{name}_null_mean": mean, f"{name}_null_sd": sd,
+                    f"{name}_excess": observed[j] - mean})
+    return out
+
+
+def sorting_measures(a, x, beliefs, edges, *, n_shuffles: int = NULL_SHUFFLES, n_leiden: int = LEIDEN_RUNS,
+                     seed: int = SORTING_SEED) -> dict:
+    """The run-level sorting of one network state: `modularity`, `nmi`, `content_sim`, `structure_sim`, and for assortativity
+    and both similarities `<name>_excess` and `<name>_null_sd` (`shuffle_null`; names `assort`, `content`, `structure`).
+    """
+    modularity, membership = leiden_communities(a, n_runs=n_leiden, seed=seed)
+    null = shuffle_null(a, x, beliefs, edges, n_shuffles=n_shuffles, seed=seed)
+    out = {"modularity": modularity, "nmi": camp_nmi(membership, x, a),
+           "content_sim": null["content_observed"], "structure_sim": null["structure_observed"]}
+    for name in NULL_MEASURES:
+        out[f"{name}_excess"], out[f"{name}_null_sd"] = null[f"{name}_excess"], null[f"{name}_null_sd"]
+    return out
+
+
+def relative_change(a_before, a_after) -> float:
+    """‖A_after − A_before‖ / ‖A_before‖ (Frobenius norms); NaN when the network before has no tie weight."""
+    a_before, a_after = np.asarray(a_before, float), np.asarray(a_after, float)
+    norm = np.linalg.norm(a_before)
+    return float(np.linalg.norm(a_after - a_before) / norm) if norm > 0 else np.nan

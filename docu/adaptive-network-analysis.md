@@ -428,4 +428,50 @@ frustration of the agents of each type (and of the aligned ones), per variant. O
 agents of that type), at each variant's lowest pressure above 0 (the response types need a pressure; t = 100 does not
 depend on it), flagged runs included. The tests are `archetype_comparisons`: `compare` between variants on those run
 numbers (Mann–Whitney, Cliff's δ, Holm over the response types of a pair and measure), not on agents, so the pseudo-replication
-of 100 agents per run never enters. The extract cache version is 3.
+of 100 agents per run never enters. The extract cache version is now 4 (see the next section).
+
+### Run-level sorting measures and F5 (hysteresis)
+
+The run frame (`extract(...).runs`, one row per ensemble run) gains, at t = 100, 150 and 200 (`<name>_<t>`), how strongly
+the network is sorted by the agents' beliefs. They are pure functions of an adjacency `a`, the focal beliefs `x`, the
+M-belief vectors and the 45 belief-network edge weights per agent (`anb.analysis.adaptive.measures`); degenerate input
+(no tie weight, a single camp, a constant vector) gives NaN, never an error. Beliefs and belief networks come from the CSV
+row of t = 100 / 200 and, at t = 150, from the window mean of t = 141–150 (the same approximation as the agent measures);
+the network is the `.npz` snapshot of that time (a static run's network is constant). `cross_share_150` and
+`assort_150` are new next to the old ones.
+
+| column | definition | NaN when |
+|---|---|---|
+| `modularity` (`leiden_communities`) | Newman's weighted modularity of the best of 10 Leiden runs (igraph, modularity objective, weighted, one generator seeded with 0, the previous igraph generator is restored afterwards) | no tie weight |
+| `nmi` (`camp_nmi`) | normalised mutual information 2I/(H(u)+H(v)) between the Leiden communities and the focal-sign camps; agents without a camp (belief 0) or without tie weight are left out | a single camp or a single community is left |
+| `content_sim` (`tie_similarity_content`) | the cosine of the two M-belief vectors, averaged over the ties with the tie weight as weight | no usable tie (zero belief vectors are left out) |
+| `structure_sim` (`tie_similarity_structure`) | the Pearson correlation of the two agents' 45 edge weights, averaged over the ties with the tie weight | no usable tie (an agent with constant edge weights is left out) |
+| `assort_excess`, `content_excess`, `structure_excess` (`shuffle_null`) | observed − mean over the shuffles of the same measure (assortativity of the focal belief, `content_sim`, `structure_sim`) | the measure is NaN |
+| `assort_null_sd`, `content_null_sd`, `structure_null_sd` | the sample sd (ddof 1) over the shuffles | fewer than two finite shuffles |
+| `rel_change_150`, `rel_change_200` (`relative_change`) | ‖A_t − A₁₀₀‖ / ‖A₁₀₀‖, Frobenius norms | A₁₀₀ has no tie weight |
+
+**The shuffle null.** The beliefs, focal beliefs and belief-network edges of the agents are permuted together (so a
+belief network stays with its beliefs) over the nodes while the network stays fixed; 20 shuffles from
+`np.random.default_rng(0)` (no global generator is touched), so the numbers are reproducible. `observed − mean(null)`
+tells sorting beyond what the belief distribution alone would give on that network; the sd says how far it must be
+from 0 to matter. Leiden is run on the observed network only, not on the shuffles.
+
+**Toy checks** (the tests'): two 4-cliques joined by one unit tie have 13 ties, 6 inside each clique and a degree sum of
+13 of 26 per clique, so Q = 2 (6/13 − 1/4) = 11/26 ≈ 0.423, the communities are the cliques and the NMI against the camps
+is 1; one camp gives NaN. With the cliques believing (1, …) and (−1, …) the content similarity is (12 − 1)/13 = 11/13
+(the bridge tie has cosine −1). A perfectly sorted network scores more than 3 null sd above its null, a random one is
+within 3 sd of it.
+
+**Leiden is not deterministic across igraph versions**, even with a seed (the generator's stream and the algorithm's
+internals change). The figures must not hinge on exact modularity values; `modularity` and `nmi` of one run can differ in
+the later digits (or the partition) between versions. The fixed seed makes one machine reproducible only.
+
+**F5, `adaptive_hysteresis`** asks whether the pressure leaves a lasting rewiring. It shows the network measures at t = 100,
+150, 200 (`cross_share`, `assort`, `modularity`, `nmi`, `content_excess`, `structure_excess`) and `rel_change`
+(t = 150, 200) of every variant of the base cell under pressure (s > 0), against the control `rewire_until = 100`
+(variant label token `rewire100`, e.g. `homophilic·rewire100`): there the network is frozen at the onset, so its
+`rel_change` is 0 and any change in the sorting measures comes from the beliefs alone. The figure draws each variant at its
+highest pressure; `data` has all pressures. The tests, `hysteresis_comparisons`, compare each variant with its
+control on one number per run (Mann–Whitney, Cliff's δ, Holm over cells, pressures and times of a pair and measure), flagged runs
+(consensus, unsettled) included. Without a `rewire100` variant in the base cell the item is skipped with a
+`FigureNotApplicable`.

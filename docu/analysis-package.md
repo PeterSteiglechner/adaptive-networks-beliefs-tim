@@ -178,7 +178,7 @@ It indexes `sim_dir` once and attempts, for `base`, in this order:
 - with `tables`: for each μ in `mus`, `table3` for each s > 0 that has runs of the base at that μ (one with fewer
   than `min_seeds` is skipped, with that reason), then `tableA5`, `tableA6`, `tableA7`;
 - the [adaptive analysis](#adaptive-network-analysis), when `baseline` is given or `sim_dir` has adaptive-network runs:
-  `adaptiveResponses`, `adaptivePull` and `adaptiveArchetypes` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
+  `adaptiveResponses`, `adaptivePull`, `adaptiveArchetypes` and `adaptiveHysteresis` after the paper's figures, `adaptiveState` and `adaptiveResponseTable` (with
   `tables`) after its tables. Without a `baseline` folder they are skipped (`FigureNotApplicable`); a folder of
   the paper's runs only gets no adaptive items at all.
 
@@ -234,7 +234,7 @@ network statistics, `flag_runs`) → `extract` (`extract`, the cache, `adaptive_
 package when called, so a patch of `anb.analysis.adaptive.extract` takes effect.
 
 ```bash
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveState,adaptiveResponseTable
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveArchetypes,adaptiveHysteresis,adaptiveState,adaptiveResponseTable
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
@@ -260,7 +260,7 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   measures are the adaptive runs'. `hsoc` is kept for compatibility and has no effect. `n_jobs` reads in parallel (joblib, I/O-bound).
 - **The cache.** With `cache_dir` (`make_all` uses `out_dir/cache/`), a folder's extract is one pickle, keyed by the
   folder and a fingerprint of the names, sizes and mtimes of its CSVs and `.npz` files, `hsoc` and the extract's
-  `CACHE_VERSION` (now 3: every agent, the t = 100 / 150 / 200 measures), so a cache of an older version is never reused. It is reused
+  `CACHE_VERSION` (now 4: every agent, the t = 100 / 150 / 200 measures, the run frame's sorting measures), so a cache of an older version is never reused. It is reused
   while that is unchanged and replaced when a file changes.
 - **`adaptive_runs(sim_dir, baseline=...)`** joins both folders, keeps the runs of `base`'s setup (`link_prob`,
   `beta`, `rho`, `lam`, `n_events`, `M`, `N`, `tau`; the BN cell, the pressure and the adaptive parameters stay
@@ -293,7 +293,16 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   `measure`, `value`, `n_agents`, `consensus`, `unsettled`; `adaptive_pull` shows only the misaligned agents). The
   tests of F2 are `archetype_comparisons(result.data)` of `anb.analysis.adaptive`: `compare` (Mann–Whitney on one number
   per run, Cliff's δ, Holm over the response types of a pair and measure) for each variant against `static`, each rule against
-  its null and `split` against `strength`; a type with fewer than 5 runs in a variant is not tested. The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
+  its null and `split` against `strength`; a type with fewer than 5 runs in a variant is not tested. `adaptive_hysteresis` (F5: does the pressure leave a lasting rewiring? The cross-camp share, assortativity, Leiden
+  modularity, NMI against the camps, both tie similarities minus their shuffle null and the relative change
+  ‖A₂₀₀ − A₁₀₀‖ / ‖A₁₀₀‖ at t = 100, 150 and 200, one line per variant at its highest pressure, dashed for the control
+  variants whose label has the token `rewire100`; `data` is long with `variant`, `cell`, `file`, `s`, `seed`, `measure`, `t`,
+  `value`, `consensus`, `unsettled` for every pressure above 0 of the base cell. It is skipped, with a `FigureNotApplicable`,
+  when the base cell has no `rewire_until` = 100 runs. The tests are `hysteresis_comparisons(result.data)`: `compare`
+  (Mann–Whitney on one number per run, Cliff's δ, Holm over the cells, pressures and times of a pair and measure) of each
+  variant against its `·rewire100` control). The measures are defined in
+  [adaptive-network-analysis.md](adaptive-network-analysis.md#run-level-sorting-measures-and-f5-hysteresis).
+  The tables carry their DataFrame as `.data`. Colours are the dataviz default slots,
   `static` first. `adaptive_pull` takes each variant's lowest pressure (above 0 for the agents), so a variant
   without the global lowest one is still shown.
 
@@ -541,6 +550,8 @@ def adaptive_responses(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, in
 def adaptive_pull(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
                   n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
 def adaptive_archetypes(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
+                        n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
+def adaptive_hysteresis(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
                         n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED) -> FigureResult | None: ...
 
 # Everything (runner)
