@@ -147,6 +147,19 @@ testbed = Testbed(spec, TestbedConfig(PressureSchedule.single_event(4)))
 paths = testbed.save_ensemble(range(100), "simOut", n_jobs=-2)   # n_jobs=-2: all cores but one
 ```
 
+**File names are lossless.** `anb.io.legacy_filename` writes each formatted field (`link_prob`, `init_w`, `beta`,
+`rho`, `eps` at two decimals, `mu` at three, `_M`/`_N`/`_tau` at two, `_lambda` at four, and the adaptive suffix's
+`phi`, `d`, `sig`, `q` at two, `w_min` at three, `tolerance`, `floor` at two, `cost` at three) at that legacy
+precision when it is exact to 1e-9. Otherwise it uses the fewest extra decimals that are exact, up to 8, so
+mu = 0.0005 is `mu0.0005` and not `mu0.001`. A value with no exact name within 8 decimals raises `ValueError`
+before the run starts. Every value the paper and the legacy scripts use keeps its legacy name byte for byte.
+`parse_filename` reads the longer names back to the exact values. The one lossy value is **rho = 1/3**, written
+`rho0.33` as in the paper's folders and read back as exactly 1/3 (so rho = 0.33 shares that name; any other rho
+that two decimals would change, like 0.335, gets the longer name). `phi` keeps its guard: `0 < phi < 0.005` raises
+because it would be named like a static run. `save_ensemble` and `check_unique_names(testbeds, seeds, directory,
+legacy_names)` (in `anb.testbed`) name every run first and raise `ValueError` when two runs would write one file,
+before anything runs or is written. Call `check_unique_names` on the list of a sweep's testbeds before starting it.
+
 **Resuming a crashed sweep.** By default `save_ensemble` overwrites existing CSVs. Rerun it with
 `skip_existing=True` and it skips every seed whose CSV already exists and only runs the missing ones. An
 ensemble whose seeds all exist finishes at once.
@@ -170,6 +183,65 @@ output directory), the number of skipped seeds if any, a progress line roughly e
 path. The
 testbed notebook adds an `ensemble i/n` line per (setting, pressure), timestamps every line and also writes the
 log to `sweep.log` next to the CSVs.
+
+## Checking and repairing file names
+
+`anb/repair_names.py` rebuilds every CSV's name from the parameters stored in the file and compares it with the
+actual name. It finds a file whose name and content disagree, e.g. a μ = 0.0005 run written as `mu0.001` by a sweep that
+started before the names became lossless. The default is a **dry run**: it lists the mismatches and the renames it
+would do, and changes nothing. Its exit status is 0 for a clean folder, else 1.
+
+```bash
+python -m anb.repair_names simOut_dynamic_model_v2            # dry run: report only
+python -m anb.repair_names simOut_dynamic_model_v2 --rename   # rename each CSV and its .npz together
+```
+
+```python
+from anb.repair_names import check_folder, apply_renames
+findings = check_folder("simOut_dynamic_model_v2")   # list[Finding]: path, status, expected, detail, refused
+refused = apply_renames(findings)                    # the findings it could not rename; those files are untouched
+```
+
+It checks the folder's CSVs and those in `detailed/`, and reads only each file's header and first data row, so a
+folder of tens of thousands of files takes as long as listing and opening them (minutes on a cold disk). Correctly
+named files are not reported. Reported are `mismatch` (with the expected name), `unparseable` (not a simulation file
+name, e.g. `notes.csv`) and `unreadable` (empty or no parameter columns, e.g. a CSV still being written).
+
+- **What it reads from the CSV.** The nine legacy parameters (`link_prob`, `init_w`, `beta`, `rho`, `eps`, `mu`,
+  `fixedBNat100`, `ext_strength`, `seed`), the adaptive-network parameters when the run has them (`phi` … `cost`),
+  and `M` (the number of belief columns). `lam`, `n_events`, `N` and `tau` are not in the CSV (legacy writes them only
+  into the name), so they are taken from the name and **not verified**. Everything else in the name is kept: the tool
+  only corrects the fields the file can vouch for.
+- **Renames.** The `.npz` (adaptive runs) moves with its CSV. A rename is refused, and neither file touched, when the
+  target CSV or `.npz` exists, or when two files would get the same name (both are refused). The refusals are
+  listed in the dry run too.
+
+**One-off use on the sweep folder.** The running detailed sweep imported the old naming code and writes
+`mu0.001` for its μ = 0.0005 runs. When it has finished, run the dry run on `simOut_dynamic_model_v2`, check that the
+mismatches are the μ = 0.0005 runs (`mu0.001` → `mu0.0005`, in `detailed/`) and nothing is refused, then run it with `--rename`.
+Do this before any static μ = 0.0005 run is written next to them, and before the analysis indexes the folder. Run the
+dry run once more afterwards: it must report nothing.
+
+### Static counterparts in the testbed notebook
+
+`notebooks/testbed.ipynb` has a section "Static counterparts of the adaptive runs" (after the adaptive sweep) with two
+sets of runs, each behind a flag that is `False` by default. The guard cell `check_plan(full_plan())` names every run of
+the notebook (the static sweep, the adaptive sweep and both sets, 10 680 files at the time of writing) and raises
+before anything runs when two different runs would write one file. The flags' cells run it again. Restart the kernel
+first when it was started before the lossless names: the cell asserts `mu0.0005` is written.
+
+| Set (flag) | Seeds | Pressures s | μ | Folder |
+|---|---|---|---|---|
+| static ensemble baseline (`RUN_STATIC_MU0005`) | 0–99 | 0, 1, 2, 4, 8, 16 | 0.0005 | `../simOut_new_model` (`STATIC_BASELINE_DIR`), with the μ = 0.001 static runs |
+| static detailed runs (`RUN_STATIC_DETAILED`) | 0–9 | 0, 1, 2, 4, 8, 16 | 0, 0.0005, 0.05 | `ADAPTIVE_OUT_DIR` (`simOut_dynamic_model_v2/detailed`) |
+
+Both use the belief setup of the adaptive base cell (`init_w` 0.2, `eps` 1.0, `fixedBNat100` False). The detailed
+set is the adaptive sweep with `{"phi": 0}` (`STATIC_DETAILED_VARIANTS`, kept apart from `ADAPTIVE_VARIANTS`): an
+`AdaptiveNetwork` with φ = 0 gives the same name, columns and values as an `ErdosRenyiNetwork` run (no `_phi…`, no
+`.npz`), so they are plain static runs. The static μ = 0 and μ = 0.05 detailed runs also belong to the static sweep when
+`DETAIL = True`; the guard accepts that as the same run. A one-seed smoke run of both sets writes e.g.
+`sim_link_prob0.10_init_w0.20_beta3.00_rho0.33_eps1.00_mu0.0005_ext_strength4_seed0.csv` and, in `detailed/`,
+`..._mu0.0005_ext_strength4_seed0_detailed.csv`.
 
 ## Comparing two sweeps
 

@@ -47,6 +47,9 @@ The [reference](#reference) at the end lists every function's signature.
   rewire_until, tolerance, floor, cost`, appended after `path`. They are cell dimensions like the others. Runs without the adaptive
   suffixes (static networks, or φ = 0) have `phi = 0`, the defaults and `rewire_until = -1` (no gate).
 
+Names are lossless (see "File names are lossless" in [running-simulations.md](running-simulations.md)): μ = 0.0005 is
+`mu0.0005` and is read back exactly, and `rho0.33` is read as exactly 1/3.
+
 When a suffix is absent, the default applies: M = 10, N = 100, τ = 1, λ = 0, one event. Files the parser
 doesn't recognise are left out, with one warning.
 
@@ -213,7 +216,7 @@ table is written, and that only Fig. A1/A2 (no detailed static runs) and Fig. A8
 | `--min-seeds N` | `min_seeds` (default 1) |
 | `--base FIELD=VALUE …` | `base`: the `Baseline` fields that differ from the paper's, e.g. `--base link_prob=0.2 M=15` |
 | `--baseline FOLDER` | `baseline`: the static runs for the adaptive items (they are skipped without it) |
-| `--hsoc {sum,mean}` | `hsoc`: the form of `Hsoc` the static baseline recorded (default `sum`). Use `mean` for baseline folders from before `SocialEnergy` summed, e.g. `simOut_new_model`; with `sum` their field is off by the degree |
+| `--hsoc {sum,mean}` | `hsoc`: kept for compatibility; static runs get their network from `static_adjacency`, so it has no effect |
 | `--jobs N` | `n_jobs`: workers reading the adaptive runs (default 1) |
 | `--no-tables` | `tables=False` |
 | `--strict` | `strict=True` |
@@ -224,8 +227,14 @@ table is written, and that only Fig. A1/A2 (no detailed static runs) and Fig. A8
 with its `.npz` of adjacency snapshots) against a **baseline** folder of static runs of the same setup. It replaces the
 loose scripts it grew from (deleted). Background and results: [adaptive-network-analysis.md](adaptive-network-analysis.md).
 
+`anb/analysis/adaptive/` is a subpackage that re-exports every name from its `__init__`, so imports stay
+`from anb.analysis.adaptive import ...`. Import order: `labels` (variant names and order) → `measures` (belief and
+network statistics, `flag_runs`) → `extract` (`extract`, the cache, `adaptive_runs`) → `stats` (`compare`,
+`default_comparisons`, per-run summaries) → `figures` and `tables`. `extract` and `_extract_run` are looked up on the
+package when called, so a patch of `anb.analysis.adaptive.extract` takes effect.
+
 ```bash
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --hsoc mean --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 8 --figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
@@ -235,10 +244,11 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --h
   with their defaults when an index lacks the columns. New rules need no code change.
 - **`extract(sim_dir)`** reads every ensemble run once: a row per run (`runs`) and a row per misaligned agent
   (`agents`), see the reference. Belief statistics are at t = 0 / 100 / 200 and network statistics from the
-  snapshots at t = 0 / 1 / 100 / 200. Static runs have no snapshots, so their strength and density are the degrees
-  (weight 1 per link) and their social field ρ Σ A x is rebuilt from `Hsoc` (exact for x = ±1, NaN for x = 0).
-  `hsoc="sum"` (default) is the form `SocialEnergy` records now, `"mean"` the older neighbour mean of the first
-  sweeps. `n_jobs` reads in parallel (joblib, I/O-bound).
+  snapshots at t = 0 / 1 / 100 / 200. Static runs have no snapshots, so their network (constant over time) is
+  `static_adjacency` of `anb.analysis.adaptive.static_network`: the t = 0 snapshot of an adaptive run of the same seed
+  and parameters (`adaptive_index`, the adaptive folder's index, which `adaptive_runs` passes), else rebuilt from the
+  seed, and checked against the run's `n_nbs` (`NetworkMismatch`); see `docu/adaptive-network-analysis.md`. Their
+  measures are the adaptive runs'. `hsoc` is kept for compatibility and has no effect. `n_jobs` reads in parallel (joblib, I/O-bound).
 - **The cache.** With `cache_dir` (`make_all` uses `out_dir/cache/`), a folder's extract is one pickle, keyed by the
   folder and a fingerprint of the names, sizes and mtimes of its CSVs and `.npz` files (and `hsoc`). It is reused
   while that is unchanged and replaced when a file changes.
@@ -499,7 +509,7 @@ def figA8(sim_dir, *, base=PAPER, rows=None, seeds=None, min_seeds=1, loader=Non
 def variant_label(params) -> str: ...  # "static", or e.g. "split·tol0.3·null"
 class Extract(tuple):  # NamedTuple: runs (one row per run), agents (one row per misaligned agent)
     ...
-def extract(sim_dir, *, cache_dir=None, index=None, hsoc="sum", n_jobs=1) -> Extract: ...
+def extract(sim_dir, *, cache_dir=None, index=None, adaptive_index=None, hsoc="sum", n_jobs=1) -> Extract: ...
 def flag_runs(runs, *, consensus=CONSENSUS, unsettled=UNSETTLED) -> pd.DataFrame: ...  # + consensus, unsettled, *_sh
 def adaptive_runs(sim_dir, *, baseline=None, base=PAPER, cache_dir=None, index=None, baseline_index=None, hsoc="sum",
                   n_jobs=1, consensus=CONSENSUS, unsettled=UNSETTLED, item="adaptive analysis") -> Extract | None: ...

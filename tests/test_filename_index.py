@@ -43,7 +43,9 @@ def test_parse_filename_inverts_legacy_filename(changes, detail):
     for written in (name, name + ".csv", name + ("_detailed.csv" if detail else ".csv")):
         cell, seed = parse_filename(written)
         assert seed == p["seed"]
-        assert cell == pytest.approx({k: v for k, v in {**DEFAULTS, **p}.items() if k != "seed"})
+        expected = {k: v for k, v in {**DEFAULTS, **p}.items() if k != "seed"}
+        expected["rho"] = 1 / 3 if expected["rho"] == 0.33 else expected["rho"]  # `rho0.33` is read as 1/3
+        assert cell == pytest.approx(expected)
         assert is_detailed(written) is detail
         assert legacy_filename({**cell, "seed": seed}, detail) == name
 

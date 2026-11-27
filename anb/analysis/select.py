@@ -7,7 +7,7 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 import pandas as pd
 
-from anb.io import adaptive_suffix
+from anb.io import RHO_ONE_THIRD, adaptive_suffix, lossless
 
 
 class FigureNotApplicable(UserWarning):
@@ -121,7 +121,9 @@ PAPER = Baseline()
 def _round(name, value):
     if value is None:
         return None
-    return float(f"{value:.{_DECIMALS[name]}f}") if name in _DECIMALS else value  # as the name writes it
+    if name == "rho" and min(abs(float(value) - 0.33), abs(float(value) - RHO_ONE_THIRD)) < 1e-12:
+        return RHO_ONE_THIRD  # `rho0.33` stands for 1/3 (anb.io's documented exception)
+    return float(lossless(value, _DECIMALS[name], name)) if name in _DECIMALS else value  # as the name writes it
 
 
 def _same(a, b) -> bool:
@@ -135,10 +137,12 @@ def _token(name, value) -> str:
     if name == "n_events":
         return "_2events"  # the only other count legacy names
     if name == "lam":
-        return f"_lambda{value:.4f}"
+        return f"_lambda{lossless(value, 4, name)}"
     if name == "mu":
-        return f"_mu{value:.3f}"
-    return f"_{name}{value:.2f}"
+        return f"_mu{lossless(value, 3, name)}"
+    if name == "rho":
+        return f"_rho{lossless(0.33 if abs(value - RHO_ONE_THIRD) < 1e-12 else value, 2, name)}"
+    return f"_{name}{lossless(value, 2, name)}"
 
 
 def runs(index: pd.DataFrame, base: Baseline, *, s=None, detailed: bool | None = False, seeds=None) -> pd.DataFrame:

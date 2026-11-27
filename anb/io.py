@@ -42,14 +42,31 @@ def _unformatted(v) -> str:
     return str(int(v)) if float(v).is_integer() else str(v)
 
 
-def _checked(v, places: int, name: str) -> str:
-    """`v` to `places` decimals, or `ValueError` when the name would parse back to a different value."""
-    if v == np.inf:
-        raise ValueError(f"{name}=inf has no filename (the name parser reads -inf, not inf)")
-    text = f"{float(v):.{places}f}"
-    if float(text) != v and not (np.isinf(v) and text.endswith("inf")):
-        raise ValueError(f"{name}={v} does not survive the {places}-decimal name (_{text}); use a rounder value")
-    return text
+# A formatted field is exact when its name parses back to within this of the value. Also the longest name's precision.
+NAME_TOLERANCE = 1e-9
+MAX_DECIMALS = 8
+
+# The one sanctioned lossy name: rho = 1/3 is written `rho0.33` (the paper's folders) and read back as 1/3.
+RHO_ONE_THIRD = 1 / 3
+
+
+def lossless(v, places: int, name: str) -> str:
+    """`v` with `places` decimals if that is exact to `NAME_TOLERANCE`, else the fewest more decimals (up to
+    `MAX_DECIMALS`) that are. `ValueError` when no such name exists. `-inf` is written `-inf`; `+inf`, NaN raise."""
+    v = float(v)
+    if v == -np.inf:
+        return "-inf"
+    if not np.isfinite(v):
+        raise ValueError(f"{name}={v} has no filename (the name parser reads -inf, not inf or nan)")
+    for p in range(places, MAX_DECIMALS + 1):
+        text = f"{v:.{p}f}"
+        if abs(float(text) - v) < NAME_TOLERANCE:
+            return text
+    raise ValueError(f"{name}={v} has no exact file name within {MAX_DECIMALS} decimals; use a rounder value")
+
+
+def _rho_text(v) -> str:
+    return "0.33" if abs(float(v) - RHO_ONE_THIRD) < 1e-12 else lossless(v, 2, "rho")
 
 
 def adaptive_suffix(params: dict) -> str:
@@ -69,18 +86,19 @@ def adaptive_suffix(params: dict) -> str:
     a = {k: params.get(k, default) for k, default in ADAPTIVE_DEFAULTS.items()}
     if a["phi"] == 0:
         return ""
-    if round(a["phi"], 2) == 0:
+    if abs(a["phi"]) < 0.005:
         raise ValueError(f"phi={a['phi']} would be named _phi0.00, the name of a static run; use phi=0 or >= 0.005")
-    out = f"_phi{a['phi']:.2f}_d{a['d']:.2f}_sig{a['sigma']:.2f}_K{int(a['K'])}_q{a['q']:.2f}"
+    out = (f"_phi{lossless(a['phi'], 2, 'phi')}_d{lossless(a['d'], 2, 'd')}_sig{lossless(a['sigma'], 2, 'sigma')}"
+           f"_K{int(a['K'])}_q{lossless(a['q'], 2, 'q')}")
     out += {"strength": "_budget", "split": "_split"}.get(a["budget"], "")
     out += "_null" if a["null"] else ""
-    if round(a["w_min"], 3) != ADAPTIVE_DEFAULTS["w_min"]:  # rounds-to-default aliases the default (as before)
-        out += f"_wmin{_checked(a['w_min'], 3, 'w_min')}"
+    if a["w_min"] != ADAPTIVE_DEFAULTS["w_min"]:
+        out += f"_wmin{lossless(a['w_min'], 3, 'w_min')}"
     out += "_dense" if a["discovery"] == "dense" else ""
     out += f"_rewire{int(a['rewire_until'])}" if a["rewire_until"] is not None else ""
-    out += f"_tol{_checked(a['tolerance'], 2, 'tolerance')}" if a["tolerance"] is not None else ""
-    out += f"_floor{_checked(a['floor'], 2, 'floor')}" if a["floor"] != 0 else ""
-    out += f"_cost{_checked(a['cost'], 3, 'cost')}" if a["cost"] != 0 else ""
+    out += f"_tol{lossless(a['tolerance'], 2, 'tolerance')}" if a["tolerance"] is not None else ""
+    out += f"_floor{lossless(a['floor'], 2, 'floor')}" if a["floor"] != 0 else ""
+    out += f"_cost{lossless(a['cost'], 3, 'cost')}" if a["cost"] != 0 else ""
     return out
 
 
@@ -120,20 +138,22 @@ def legacy_filename(params: dict, detail: bool) -> str:
         if k in ("seed", "ext_strength"):
             parts.append(f"{k}{_unformatted(v)}")
         elif k == "mu":
-            parts.append(f"{k}{v:.3f}")
+            parts.append(f"{k}{lossless(v, 3, k)}")
+        elif k == "rho":
+            parts.append(f"{k}{_rho_text(v)}")
         elif k == "fixedBNat100":
             parts.append(k if v else "")
         else:
-            parts.append(f"{k}{v:.2f}")
+            parts.append(f"{k}{lossless(v, 2, k)}")
     name = ("detailed/" if detail else "") + "sim_" + "_".join(parts)
     name = name.replace("__", "_")
     for k, default in SIZE_DEFAULTS.items():
         if params[k] != default:
-            name += f"_{k}{params[k]:.2f}"
+            name += f"_{k}{lossless(params[k], 2, k)}"
     if params["n_events"] == 2:
         name += "_2events"
     if params["lam"] > 0:
-        name += f"_lambda{params['lam']:.4f}"
+        name += f"_lambda{lossless(params['lam'], 4, 'lam')}"
     return name + adaptive
 
 
@@ -145,6 +165,10 @@ _FILENAME = re.compile(
     r"(?:_phi(?P<phi>[\d.]+)_d(?P<d>[\d.]+)_sig(?P<sigma>[\d.]+)_K(?P<K>\d+)_q(?P<q>[\d.]+)(?P<budget>_budget|_split)?"
     r"(?P<null>_null)?(?:_wmin(?P<w_min>-?[\d.]+|-inf))?(?P<dense>_dense)?(?:_rewire(?P<rewire_until>\d+))?"
     r"(?:_tol(?P<tolerance>[\d.]+))?(?:_floor(?P<floor>[\d.]+))?(?:_cost(?P<cost>[\d.]+))?)?(?:_detailed)?")
+
+
+def _parse_rho(text: str) -> float:
+    return RHO_ONE_THIRD if text == "0.33" else float(text)
 
 
 def _stem(name) -> str:
@@ -166,7 +190,7 @@ def parse_filename(name) -> tuple[dict, int]:
     g = match.groupdict()
     ext = float(g["ext_strength"])
     cell = dict(link_prob=float(g["link_prob"]), init_w=float(g["init_w"]), beta=float(g["beta"]),
-                rho=float(g["rho"]), eps=float(g["eps"]), mu=float(g["mu"]), fixedBNat100=g["fixed"] is not None,
+                rho=_parse_rho(g["rho"]), eps=float(g["eps"]), mu=float(g["mu"]), fixedBNat100=g["fixed"] is not None,
                 ext_strength=int(ext) if ext.is_integer() else ext, lam=float(g["lam"] or 0.0),
                 n_events=2 if g["events"] else 1,
                 **{k: default if g[k] is None else float(g[k]) for k, default in SIZE_DEFAULTS.items()})

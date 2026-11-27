@@ -53,7 +53,7 @@ def test_fixedBNat100_token(fixed, tmp_path, monkeypatch):
     assert ("fixedBNat100" in expected) == fixed
 
 
-@pytest.mark.parametrize("lam", [0.0, 0.05, 0.123456])
+@pytest.mark.parametrize("lam", [0.0, 0.05, 0.1235])
 def test_lam_variant(lam, tmp_path, monkeypatch):
     expected = legacy_name(BN_CONFIGS[3], 4, 1, False, lam=lam, tmp_path=tmp_path, monkeypatch=monkeypatch)
     assert legacy_filename(params_for(BN_CONFIGS[3], 4, 1, lam=lam), False) == expected

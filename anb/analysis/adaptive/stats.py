@@ -1,0 +1,117 @@
+"""Statistics: Mann–Whitney comparisons of variants (`compare`, `default_comparisons`) and the per-run summaries."""
+
+import numpy as np
+import pandas as pd
+from scipy.stats import mannwhitneyu
+from statsmodels.stats.multitest import multipletests
+
+from ..select import Baseline
+from .extract import _base_cell
+from .labels import SEP, STATIC, _is_null, _ordered
+from .measures import RESPONSES, STATE_LABELS
+
+# Default tests (column → the lowest pressure it is tested at): the response shares need a pressure, the state doesn't.
+TESTED = {"resistant_sh": 1, "resilient_sh": 1, "compliant_sh": 1, "cross_share_100": 0, "consensus_100": 0,
+          "extreme_100": 0}
+
+
+# Comparisons
+
+def compare(a: pd.DataFrame, b: pd.DataFrame, column: str, *, by=("cell", "s"), min_runs: int = 5) -> pd.DataFrame:
+    """Mann–Whitney tests of `column` between two sets of runs, per group of `by`, with Holm's correction.
+
+    `a` and `b` are run frames (e.g. two variants). For each value of `by` both have, with at least `min_runs` non-NaN
+    values each: the means, the two-sided Mann–Whitney p and Cliff's δ = 2U/(n_a n_b) − 1 (positive when `a` tends
+    to be larger). `p_holm` corrects over the groups of this call. Constant data have p = 1 and δ = 0. Columns: the
+    `by` columns, `n_a`, `n_b`, `mean_a`, `mean_b`, `cliffs_delta`, `p`, `p_holm`.
+    """
+    by = list(by)
+    groups_a = dict(tuple(a.groupby(by))) if by else {(): a}
+    groups_b = dict(tuple(b.groupby(by))) if by else {(): b}
+    rows = []
+    for key in sorted(set(groups_a) & set(groups_b)) if by else [()]:
+        x = groups_a.get(key, a.iloc[:0])[column].dropna().to_numpy(float)
+        y = groups_b.get(key, b.iloc[:0])[column].dropna().to_numpy(float)
+        if len(x) < min_runs or len(y) < min_runs:
+            continue
+        if np.ptp(np.r_[x, y]) == 0:
+            u, p = len(x) * len(y) / 2, 1.0
+        else:
+            u, p = mannwhitneyu(x, y, alternative="two-sided")
+        rows.append({**dict(zip(by, key)), "n_a": len(x), "n_b": len(y), "mean_a": x.mean(), "mean_b": y.mean(),
+                     "cliffs_delta": 2 * u / (len(x) * len(y)) - 1, "p": p})
+    out = pd.DataFrame(rows, columns=[*by, "n_a", "n_b", "mean_a", "mean_b", "cliffs_delta", "p"])
+    out["p_holm"] = multipletests(out.p, method="holm")[1] if len(out) else pd.Series(dtype=float)
+    return out
+
+
+def _default_pairs(labels) -> list[tuple[str, str]]:
+    pairs = [(v, STATIC) for v in labels if v != STATIC and STATIC in labels]
+    pairs += [(v, v + SEP + "null") for v in labels if not _is_null(v) and v + SEP + "null" in labels]
+    if "strength" in labels:
+        pairs += [(v, "strength") for v in labels if v.split(SEP)[0] == "split" and not _is_null(v)]
+    return pairs
+
+
+def default_comparisons(runs: pd.DataFrame, *, columns=None, by=("cell", "s"), min_runs: int = 5) -> pd.DataFrame:
+    """`compare` for the standard pairs of the variants in `runs`: the tests of the first sweep, from what is present.
+
+    The pairs: each adaptive variant against `static`, each rule against its matched `·null`, and each `split` rule
+    against `strength`. `columns` maps the tested columns to the lowest pressure they are tested at (default
+    `TESTED`: the response shares of the unflagged runs at s ≥ 1, the cross-camp share, consensus and extremity at
+    t = 100 for all s). Holm's correction runs within each pair and column. Columns: `comparison`, `a`, `b`, `column`,
+    then `compare`'s.
+    """
+    columns = TESTED if columns is None else columns
+    parts = []
+    for a_label, b_label in _default_pairs(set(runs.variant)):
+        a, b = runs[runs.variant == a_label], runs[runs.variant == b_label]
+        for column, s_min in columns.items():
+            result = compare(a[a.s >= s_min], b[b.s >= s_min], column, by=by, min_runs=min_runs)
+            result.insert(0, "column", column)
+            result.insert(0, "b", b_label)
+            result.insert(0, "a", a_label)
+            result.insert(0, "comparison", f"{a_label} vs {b_label}")
+            parts.append(result)
+    if not parts:
+        return pd.DataFrame(columns=["comparison", "a", "b", "column", *by, "n_a", "n_b", "mean_a", "mean_b",
+                                     "cliffs_delta", "p", "p_holm"])
+    return pd.concat(parts, ignore_index=True)
+
+
+def _state(runs: pd.DataFrame, base: Baseline) -> pd.DataFrame:
+    """The state before the pressure per variant (rows) and statistic (columns `(statistic, mean | sd)`): the base cell
+    at the lowest pressure, where t = 100 doesn't depend on the pressure yet."""
+    cell = _lowest(_base_cell(runs, base))
+    columns = list(STATE_LABELS)
+    grouped = cell.groupby("variant")[columns]
+    mean, sd = grouped.mean(), grouped.std()
+    out = pd.concat({"runs": cell.groupby("variant").size().to_frame("n"), **{
+        column: pd.DataFrame({"mean": mean[column], "sd": sd[column]}) for column in columns}}, axis=1)
+    return out.reindex(_ordered(out.index))
+
+
+def _lowest(frame: pd.DataFrame, positive: bool = False) -> pd.DataFrame:
+    """The rows of `frame` at each variant's own lowest pressure (the lowest above 0 with `positive`, where it has one)."""
+    s = frame.s.where(frame.s > 0) if positive else frame.s
+    lowest = s.groupby(frame.variant).transform("min")
+    lowest = lowest.fillna(frame.s.groupby(frame.variant).transform("min"))
+    return frame[frame.s == lowest]
+
+
+def _responses(runs: pd.DataFrame, base: Baseline) -> pd.DataFrame:
+    """Per (variant, s > 0) of the base cell: the runs, the flagged ones, those the shares come from and the shares."""
+    cell = _base_cell(runs, base)
+    cell = cell[cell.s > 0]
+    rows = []
+    for (variant, s), group in cell.groupby(["variant", "s"]):
+        rows.append({"variant": variant, "s": s, "runs": len(group), "consensus": int(group.consensus.sum()),
+                     "unsettled": int(group.unsettled.sum()), "used": int(group.resistant_sh.notna().sum()),
+                     **{name: group[f"{name}_sh"].mean() for name in RESPONSES},
+                     **{f"{name}_sem": group[f"{name}_sh"].sem() for name in RESPONSES}})
+    out = pd.DataFrame(rows, columns=["variant", "s", "runs", "consensus", "unsettled", "used", *RESPONSES,
+                                      *(f"{name}_sem" for name in RESPONSES)])
+    order = {v: i for i, v in enumerate(_ordered(out.variant))}
+    out = out.sort_values(["variant", "s"], key=lambda col: col.map(order) if col.name == "variant" else col,
+                          kind="stable")
+    return out.set_index(["variant", "s"])

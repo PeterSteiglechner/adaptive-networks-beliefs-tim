@@ -220,8 +220,8 @@ PAPER_CONFIGS = {
     "adaptive": (0.2, 1.0, 0.0, False),
 }
 PAPER_FIXED = dict(link_prob=0.1, beta=3.0, rho=1 / 3, lam=0.0)  # the paper's other parameters
-_BASELINE = dict(link_prob=0.1, init_w=0.2, beta=3.0, rho=0.33, eps=1.0, mu=0.0, fixedBNat100=False, lam=0.0,
-                 n_events=1, **SIZE_DEFAULTS)  # the adaptive paper config; a filename holds rho to two decimals
+_BASELINE = dict(link_prob=0.1, init_w=0.2, beta=3.0, rho=1 / 3, eps=1.0, mu=0.0, fixedBNat100=False, lam=0.0,
+                 n_events=1, **SIZE_DEFAULTS)  # the adaptive paper config; `rho0.33` is read as 1/3
 
 
 def paper_cell(config: str, **changes) -> dict:

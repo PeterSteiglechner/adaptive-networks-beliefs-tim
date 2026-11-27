@@ -348,12 +348,11 @@ named by the parameters. Then analyse the folder against a folder of static runs
 
 ```bash
 conda activate anb
-python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --hsoc mean --jobs 4
+python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --jobs 4
 ```
 
 * `--baseline` is the static folder. Without it the adaptive items are skipped.
-* `--hsoc mean` is for baselines from before `SocialEnergy` summed, such as `simOut_new_model`. Baselines made
-  with the current package use the default `--hsoc sum`.
+* `--hsoc` is no longer needed: static runs get their network from `static_adjacency` (see above), not from `Hsoc`.
 * `--jobs` is the number of workers that read the runs (I/O bound; fewer on an HDD, the first extraction took ~40 min).
   The extracts are cached in `figs/cache`, so later calls are fast.
 * The frozen PNGs in `docu/img/adaptive-analysis/` map to `adaptive_responses` (responses_base.png) and
@@ -361,5 +360,33 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --h
 * `--figs adaptiveResponses,adaptivePull,adaptiveState,adaptiveResponseTable` picks the adaptive items only; see
   [analysis-package.md](analysis-package.md) for the items, the variant names and the comparisons.
 
-Approximations: the static runs' social field and cross share are reconstructed from `Hsoc` and `n_nbs` (exact for
-$x_{foc} = \pm1$, NaN for $x_{foc} = 0$). The network numbers at t = 1 use the beliefs at t = 0.
+The network numbers at t = 1 use the beliefs at t = 0.
+
+### Static runs get their real network
+
+A static run writes no snapshots, only the degrees (`n_nbs`), but its network is known. `ModelSpec.build` draws the
+agent state first and the Erdős–Rényi graph second from one `default_rng(seed)`, and `AdaptiveNetwork.build` draws the
+same graph, so an adaptive run with the same seed, N, link probability and agent parameters (ω₀, ε, μ, β, M, τ,
+`fixedBNat100`) starts from exactly the static run's network. `anb.analysis.adaptive.static_adjacency(row,
+adaptive_index)` returns that adjacency, the same at every time point:
+
+* **Borrowing.** The partner is the t = 0 snapshot (`.npz`) of a run in `adaptive_index` (the `index_folder` frame of the
+  adaptive folder; `extract` and `adaptive_runs` pass it on) that matches on those fields. The pressure and the
+  adaptive parameters are free, since they don't touch t = 0. Ensemble runs are preferred over detailed ones.
+* **Fallback.** Without a matching adaptive run the graph is rebuilt from the seed with the package's own builders
+  (`default_rng(seed)`, the agent's `init_state`, `ErdosRenyiNetwork.build`; `rebuild_adjacency`). It is the same
+  matrix: the extract gives the same numbers with and without the adaptive folder.
+* **Check.** Either way the degrees must equal the static CSV's `n_nbs` at t = 0, else `NetworkMismatch` (a
+  `ValueError` naming the run) is raised. That catches a partner from another setup and static runs whose seeds
+  weren't drawn this way, notably the legacy `ANBmodel.py` output (`simOut_old_model`), which uses another random
+  stream. Checked on real folders: 60 of 60 sampled `simOut_new_model` runs borrow from `simOut_dynamic_model_v1`
+  and match, 60 of 60 `simOut_M20` runs match by the fallback, and `simOut_old_model` raises.
+
+The measures of a static run are then the adaptive run's (`_net_stats` on the constant adjacency: density, strength,
+cross-camp share, isolated share, belief assortativity and components at t = 0 / 1 / 100 / 200, `density_150`,
+`maxw_all` = 1, `budget_dev_100` = 0), and its agents' `field100` is ρ Σ A x, also for x = 0. This replaces the earlier
+degree-based numbers and the reconstruction from `Hsoc` (exact only for x = ±1, NaN for x = 0). **The static rows of
+`adaptive_state` and the extract therefore changed deliberately**: `assort_100` and `components_100` were NaN, and
+`cross_share_100` (an approximation for x ≠ ±1) and the agents' `field100` are now exact; strength and density were
+already the degrees. The adaptive rows are unchanged. The extract cache version is 2 (old caches are recomputed), and
+the `hsoc` option is kept for the old call signature but has no effect.

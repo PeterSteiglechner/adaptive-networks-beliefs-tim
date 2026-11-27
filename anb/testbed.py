@@ -118,6 +118,24 @@ def output_path(params: dict, seed: int, detail: bool, directory="simOut", legac
     return Path(directory) / f"{name}.csv"
 
 
+def check_unique_names(testbeds, seeds, directory="simOut", legacy_names: bool = True) -> list[Path]:
+    """Name every (testbed, seed) run of a sweep and return the paths, testbed-major in seed order.
+
+    Raises `ValueError` before anything is written when two runs share a path (two configurations that map to one
+    file name, e.g. rho = 1/3 and 0.33, or a repeated seed), or when a value has no exact name (`anb.io.lossless`).
+    """
+    seeds = list(seeds)
+    first, paths = {}, []
+    for i, testbed in enumerate(testbeds):
+        for seed in seeds:
+            path = testbed.output_path(seed, directory, legacy_names)
+            if path in first:
+                raise ValueError(f"runs {first[path]} and {(i, seed)} (testbed index, seed) would write the same file: {path}")
+            first[path] = (i, seed)
+            paths.append(path)
+    return paths
+
+
 @dataclass
 class SimulationResult:
     """One run: the finished frame, the parameters (spec and schedule), the seed and the output mode.
@@ -270,7 +288,7 @@ class Testbed:
         may be stale if the model changed since, so switch or clear `out_dir` after a model change.
         """
         seeds = list(seeds)
-        paths = [self.output_path(seed, out_dir, legacy_names) for seed in seeds]
+        paths = check_unique_names([self], seeds, out_dir, legacy_names)  # before anything runs or is written
         to_run = [seed for seed, path in zip(seeds, paths) if not (skip_existing and path.exists())]
         skipped = len(seeds) - len(to_run)
         self._run_seeds_logged(

@@ -49,9 +49,9 @@ def test_detailed_name_keeps_the_tokens_before_detailed():
     assert (cell["budget"], cell["tolerance"], cell["cost"]) == ("split", 0.3, 0.1)
 
 
-@pytest.mark.parametrize("changes", [dict(tolerance=0.123), dict(floor=0.123), dict(cost=0.0123), dict(w_min=-0.0004), dict(w_min=np.inf),
-                                     dict(w_min=-0.12345)])
-def test_values_that_would_not_round_trip_raise(changes):
+@pytest.mark.parametrize("changes", [dict(tolerance=0.1234567855), dict(floor=0.1234567855), dict(cost=0.1234567855),
+                                     dict(w_min=np.inf), dict(w_min=-0.1234567855)])
+def test_values_with_no_exact_name_raise(changes):
     with pytest.raises(ValueError, match=next(iter(changes))):
         legacy_filename(adaptive(**changes), False)
 

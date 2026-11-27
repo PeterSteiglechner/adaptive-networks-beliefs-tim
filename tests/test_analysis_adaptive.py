@@ -22,6 +22,7 @@ from anb.analysis import (Baseline, FigureNotApplicable, FigureResult, extract, 
                           variant_label)
 from anb.analysis import adaptive  # noqa: E402
 from anb.analysis.select import CONFIG_FIELDS  # noqa: E402
+from anb.analysis.adaptive.static_network import rebuild_adjacency  # noqa: E402
 from anb.io import ADAPTIVE_DEFAULTS, legacy_filename  # noqa: E402
 
 BASE = Baseline(**sim_folder.ADAPTIVE_ENV)
@@ -174,36 +175,32 @@ def test_extract_reads_the_snapshots_and_the_beliefs(adaptive_dirs, extracted):
     assert row.Hsoc_100 == pytest.approx(csv[csv.t == 100].Hsoc.mean())
 
 
-def test_static_runs_fill_the_network_numbers_from_the_degrees(adaptive_dirs, extracted):
+def test_static_runs_get_the_network_numbers_of_their_real_network(adaptive_dirs, extracted):
     _, baseline = adaptive_dirs
     runs, agents = extracted[1]
     row = runs[(runs.s == 4) & (runs.seed == 1) & (runs.eps == 1)].iloc[0]
     csv = pd.read_csv(baseline / row.file)
     at100 = csv[csv.t == 100].sort_values("id")
+    # the run's own ER network: rebuilt from the seed, as the testbed builds it (its degrees are the CSV's n_nbs)
+    model = sim_folder.adaptive_testbed("adaptive", 4).spec.build(np.random.default_rng(int(row.seed)))
+    a = model.network.adjacency
+    x = at100.x_focal.to_numpy()
 
+    assert at100.n_nbs.to_numpy() == pytest.approx(a.sum(1))
     assert row.strength_100 == pytest.approx(at100.n_nbs.mean())
     assert row.density_100 == pytest.approx(at100.n_nbs.mean() / (len(at100) - 1))
-    assert row.maxw_all == 1.0 and np.isnan(row.components_100)
+    assert row.maxw_all == 1.0 and row.components_100 >= 1 and np.isfinite(row.assort_100)
     mine = agents[agents.file == row.file]
-    ok = np.isfinite(mine.field100) & (mine.x100 != 0)
-    # field = rho * sum_k A_ik x_k, with A the run's own ER network: rebuilt from the seed, as the testbed builds it
-    model = sim_folder.adaptive_testbed("adaptive", 4).spec.build(np.random.default_rng(int(row.seed)))
-    x = csv[csv.t == 100].sort_values("id").x_focal.to_numpy()
-    expected = (1 / 3) * (model.network.adjacency @ x)
-    assert ok.sum() > 0 and (np.abs(expected) > 1e-6).any()
-    assert mine.field100[ok].to_numpy() == pytest.approx(expected[mine.id[ok].astype(int).to_numpy()], rel=1e-6, abs=1e-9)
-    assert at100.n_nbs.to_numpy() == pytest.approx(model.network.adjacency.sum(1))
+    expected = (1 / 3) * (a @ x)  # field = rho * sum_k A_ik x_k, also for x_i = 0 (the Hsoc rebuild gave NaN there)
+    assert (np.abs(expected) > 1e-6).any()
+    assert mine.field100.to_numpy() == pytest.approx(expected[mine.id.astype(int).to_numpy()])
 
 
-def test_the_mean_form_of_hsoc_scales_the_field_by_the_degree(adaptive_dirs):
+def test_hsoc_no_longer_changes_the_extract_but_is_still_validated(adaptive_dirs):
     _, baseline = adaptive_dirs
-    _, summed = extract(baseline)
-    _, averaged = extract(baseline, hsoc="mean")
-    joined = summed.merge(averaged, on=["file", "id"], suffixes=("_sum", "_mean"))
-    ok = joined.field100_sum.notna() & (joined.strength100_sum > 0)
+    summed, averaged = extract(baseline), extract(baseline, hsoc="mean")
 
-    assert (joined.field100_mean[ok] / joined.field100_sum[ok]).to_numpy() == pytest.approx(
-        joined.strength100_sum[ok].to_numpy())
+    pd.testing.assert_frame_equal(summed.agents, averaged.agents)
     with pytest.raises(ValueError, match="hsoc"):
         extract(baseline, hsoc="median")
 
@@ -254,14 +251,16 @@ def write_static_run(folder, seed, x100, x95=None, s=0):
     """A static ensemble run of 20 agents with the given focal beliefs at t = 100 (and the window mean at t = 95.5)."""
     n = len(x100)
     x95 = x100 if x95 is None else x95
+    params = {**BN, "N": n, "ext_strength": s, "seed": seed}
+    degree = rebuild_adjacency({**params, "tau": 1}).sum(1)  # the run's n_nbs must be its seed's network (checked)
     rows = []
     for t, x in ((0.0, x100), (95.5, x95), (100.0, x100), (200.0, x100)):
         for i in range(n):
-            rows.append(dict(t=t, id=float(i), n_nbs=2.0, Hsoc=-0.1 * x[i], Hpers=0.0, Hpersfoc=0.0, x_focal=x[i],
+            rows.append(dict(t=t, id=float(i), n_nbs=degree[i], Hsoc=-0.1 * x[i], Hpers=0.0, Hpersfoc=0.0, x_focal=x[i],
                              compliant=0, resilient=0, resistant=int(t == 95.5 and x[i] < 0 and s > 0),
                              latecompliant=0, persistPos=0, nonpersistPos=0))
     folder.mkdir(exist_ok=True)
-    name = legacy_filename({**BN, "ext_strength": s, "seed": seed}, False)
+    name = legacy_filename(params, False)
     pd.DataFrame(rows).to_csv(folder / f"{name}.csv")
 
 
@@ -358,8 +357,8 @@ def test_state_table_has_a_column_per_variant_and_the_paper_statistics(adaptive_
     for column in ("cross_share_100", "strength_100", "density_100", "components_100", "assort_100", "extreme_100",
                    "consensus_100", "Hsoc_100", "maxw_all"):
         assert (column, "mean") in data.columns and (column, "sd") in data.columns
-    assert data[("strength_100", "mean")].notna().all()  # static runs get theirs from the degrees
-    assert data[("components_100", "mean")].drop("static").notna().all()
+    assert data[("strength_100", "mean")].notna().all()
+    assert data[("components_100", "mean")].notna().all()  # static runs too: their real network
     assert r"\begin{tabular}" in table and r"$\cdot$" in table and "·" not in table
 
 
