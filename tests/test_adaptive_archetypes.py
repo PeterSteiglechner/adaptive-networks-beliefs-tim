@@ -130,7 +130,7 @@ def test_a_cache_of_an_older_version_is_not_reused(adaptive_dirs, tmp_path, monk
     folder = tmp_path / "runs"
     folder.mkdir()
     for path in sorted(main.glob("*seed[01]_*")):
-        if "ext_strength4" in path.name and "_split" not in path.name:
+        if "ext_strength4" in path.name:
             (folder / path.name).write_bytes(path.read_bytes())
     calls = []
     real = adaptive._extract_run

@@ -44,7 +44,7 @@ The [reference](#reference) at the end lists every function's signature.
 - `lam, n_events, M, N, tau`;
 - `detailed`;
 - in a folder with adaptive-network runs only: `phi, d, sigma, K, q, budget, null, w_min, discovery,
-  rewire_until, tolerance, floor, cost`, appended after `path`. They are cell dimensions like the others. Runs without the adaptive
+  rewire_until`, appended after `path`. They are cell dimensions like the others. Runs without the adaptive
   suffixes (static networks, or φ = 0) have `phi = 0`, the defaults and `rewire_until = -1` (no gate).
 
 Names are lossless (see "File names are lossless" in [running-simulations.md](running-simulations.md)): μ = 0.0005 is
@@ -77,11 +77,10 @@ The package writes the `_M{M:.2f}`, `_N{N:.2f}` and `_tau{tau:.2f}` suffixes onl
 
 Adaptive-network runs (φ > 0) add `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}` after all the other suffixes (after
 `_lambda…`, before `_detailed`), then `_budget` for `budget="strength"` and `_null` for `null=True`. `w_min`,
-`discovery`, `rewire_until`, `tolerance`, `floor` and `cost` add `_wmin{.3f}`, `_dense`, `_rewire{int}`, `_tol{.2f}`,
-`_floor{.2f}` and `_cost{.3f}` only when they differ from their defaults (0.01, `"sampled"`, none, none, 0, 0). With
+`discovery` and `rewire_until` add `_wmin{.3f}`, `_dense` and `_rewire{int}` only when they differ from their
+defaults (0.1, `"sampled"`, none). With
 φ = 0, or a static network, no suffix is written. `Baseline` has the same
-fields (`phi=0.0` by default, which selects the static runs; `tolerance=None` is no tolerance), so a base with the
-defaults of `tolerance`, `floor` and `cost` selects only the runs that have them, never a pooled cell, so `runs(index, Baseline(phi=0.05, budget="strength"))`
+fields (`phi=0.0` by default, which selects the static runs), so a base selects only the runs that have its values, never a pooled cell, so `runs(index, Baseline(phi=0.05, budget="strength"))`
 finds one adaptive cell, and every existing figure takes its `base` to compare per φ without new code. For a
 static base only `phi = 0` is matched.
 
@@ -238,10 +237,9 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
 ```
 
 - **Variants** are named from the parameters, `variant_label(row)`: `static` (φ = 0 or no adaptive columns), then the
-  rule `homophilic` (no budget), `strength` or `split`, then the non-default settings joined with `·`: `tol{θ}`,
-  `floor{f}`, `cost{c}`, then `phi`, `d`, `sig`, `K`, `q`, `wmin`, `dense`, `rewire{t}` when they differ from
-  `ADAPTIVE_DEFAULTS`, then `null` (the permutation null): `split·tol0.3·null`. `tolerance`, `floor` and `cost` are read
-  with their defaults when an index lacks the columns. New rules need no code change.
+  rule `homophilic` (no budget), `strength` (the budget), then the non-default settings joined with `·`: `phi`, `d`, `sig`, `K`, `q`, `wmin`, `dense`, `rewire{t}` when they differ from
+  `ADAPTIVE_DEFAULTS`, then `null` (the permutation null): `strength·wmin0.2·null`. A missing column is read
+  with its default. New rules need no code change.
 - **`extract(sim_dir)`** reads every ensemble run once: a row per run (`runs`) and a row per **agent** (`agents`, so
   runs × N rows), see the reference. Belief statistics are at t = 0 / 100 / 200 and network statistics from the
   snapshots at t = 0 / 1 / 100 / 200. Each agent has its paper response type `resp` (`compliant`, `resilient`,
@@ -278,8 +276,7 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   of the remaining runs; the response table counts all three next to them.
 - **`compare(a, b, column)`** is Mann–Whitney (two-sided) per group of `by` (default `cell`, `s`), with Cliff's
   δ = 2U/(n_a n_b) − 1 (positive when `a` is larger) and Holm's correction over the groups. **`default_comparisons`**
-  runs it for each variant against `static`, each rule against its matched `·null`, and each `split` rule against
-  `strength`, on the response shares (s ≥ 1) and the cross-camp share, consensus and extremity at t = 100.
+  runs it for each variant against `static`, each rule against its matched `·null`, on the response shares (s ≥ 1) and the cross-camp share, consensus and extremity at t = 100.
 - **Items** (all return `None` with a `FigureNotApplicable` as `adaptive_runs` does; the name is followed by the base
   suffix): `adaptive_state` (`adaptive_state.tex`, the state at t = 100 of the base cell at each variant's own lowest pressure:
   cross-camp weight share, strength, density, components, assortativity, extremity, consensus, H_soc, maximum
@@ -293,7 +290,7 @@ python -m anb.analysis simOut_dynamic_model figs --baseline simOut_new_model --j
   `measure`, `value`, `n_agents`, `consensus`, `unsettled`; `adaptive_pull` shows only the misaligned agents). The
   tests of F2 are `archetype_comparisons(result.data)` of `anb.analysis.adaptive`: `compare` (Mann–Whitney on one number
   per run, Cliff's δ, Holm over the response types of a pair and measure) for each variant against `static`, each rule against
-  its null and `split` against `strength`; a type with fewer than 5 runs in a variant is not tested. `adaptive_hysteresis` (F5: does the pressure leave a lasting rewiring? The cross-camp share, assortativity, Leiden
+  its null; a type with fewer than 5 runs in a variant is not tested. `adaptive_hysteresis` (F5: does the pressure leave a lasting rewiring? The cross-camp share, assortativity, Leiden
   modularity, NMI against the camps, both tie similarities minus their shuffle null and the relative change
   ‖A₂₀₀ − A₁₀₀‖ / ‖A₁₀₀‖ at t = 100, 150 and 200, one line per variant at its highest pressure, dashed for the control
   variants whose label has the token `rewire100`; `data` is long with `variant`, `cell`, `file`, `s`, `seed`, `measure`, `t`,
@@ -453,9 +450,6 @@ class Baseline:  # frozen dataclass; PAPER = Baseline()
     w_min: float = 0.1
     discovery: str = "sampled"
     rewire_until: int = -1
-    tolerance: float | None = None
-    floor: float = 0.0
-    cost: float = 0.0
     def config(self, name) -> Baseline: ...  # with the BN fields of CONFIGS[name]
     def rounded(self) -> dict: ...  # the fields as file names write them
     def suffix(self, ignore=()) -> str: ...  # the name suffix: tokens of the fields that differ from PAPER, then the adaptive suffix
@@ -562,7 +556,7 @@ def figA8(sim_dir, *, base=PAPER, rows=None, seeds=None, min_seeds=1, loader=Non
           index=None) -> FigureResult | None: ...
 
 # Adaptive network analysis (adaptive)
-def variant_label(params) -> str: ...  # "static", or e.g. "split·tol0.3·null"
+def variant_label(params) -> str: ...  # "static", or e.g. "strength·wmin0.2·null"
 class Extract(tuple):  # NamedTuple: runs (one row per run), agents (one row per misaligned agent)
     ...
 def extract(sim_dir, *, cache_dir=None, index=None, adaptive_index=None, hsoc="sum", n_jobs=1) -> Extract: ...

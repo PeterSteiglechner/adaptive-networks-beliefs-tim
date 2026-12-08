@@ -31,8 +31,6 @@ def _field(text: str) -> tuple[str, object]:
         if value.lower() not in ("true", "false", "1", "0"):
             raise argparse.ArgumentTypeError(f"{name} is true or false, got {value!r}")
         return name, value.lower() in ("true", "1")
-    if name == "tolerance":  # `float | None`
-        return name, None if value.lower() == "none" else float(value)
     return name, types[name](value)
 
 

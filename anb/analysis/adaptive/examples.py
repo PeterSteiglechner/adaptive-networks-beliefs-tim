@@ -123,7 +123,7 @@ def adaptive_example_layouts(sim_dir, *, baseline=None, base: Baseline = PAPER, 
 
     **The run.** `variant` (a `variant_label`, `static` allowed), `s` and `seed` choose it among the detailed runs of
     `sim_dir` and the baseline folder in the base's setup and BN cell. The default is deterministic: the first adaptive
-    variant in the variants' order (`homophilic` before `strength` before `split`, a null after its rule; `static` if
+    variant in the variants' order (`homophilic` before `strength`, a null after its rule; `static` if
     there is nothing else), at its highest pressure, its lowest seed. A static run's network is its adaptive partner's
     (`static_adjacency`). `None`, with a `FigureNotApplicable`, when there is no detailed run or none matches.
     `cache_dir`, `hsoc`, `n_jobs`, `consensus` and `unsettled` have no effect here (the signature is the adaptive items').

@@ -41,39 +41,25 @@ ON = dict(phi=0.05)
 @pytest.mark.parametrize("params, label", [
     ({}, "static"),
     (dict(phi=0.0), "static"),
-    (dict(phi=0.0, budget="strength", null=True, tolerance=0.3), "static"),
+    (dict(phi=0.0, budget="strength", null=True, w_min=0.2), "static"),
     (ON, "homophilic"),
     (dict(ON, budget="none"), "homophilic"),
     (dict(ON, budget="strength"), "strength"),
     (dict(ON, budget="strength", null=True), "strength·null"),
     (dict(ON, null=True), "homophilic·null"),
-    (dict(ON, budget="split", tolerance=0.3), "split·tol0.3"),
-    (dict(ON, budget="split", tolerance=0.3, null=True), "split·tol0.3·null"),
-    (dict(ON, tolerance=0.1), "homophilic·tol0.1"),
-    (dict(ON, budget="strength", tolerance=0.3), "strength·tol0.3"),
-    (dict(ON, budget="strength", tolerance=0.3, null=True), "strength·tol0.3·null"),
-    (dict(ON, tolerance=0.0), "homophilic·tol0"),
-    (dict(ON, floor=0.2), "homophilic·floor0.2"),
-    (dict(ON, budget="strength", floor=0.2), "strength·floor0.2"),
-    (dict(ON, cost=0.05), "homophilic·cost0.05"),
-    (dict(ON, w_min=0.0), "homophilic·wmin0"),
-    (dict(ON, w_min=-np.inf), "homophilic·wmin-inf"),
     (dict(ON, w_min=0.02), "homophilic·wmin0.02"),
-    (dict(ON, budget="strength", tolerance=0.3, floor=0.2, cost=0.05, null=True),
-     "strength·tol0.3·floor0.2·cost0.05·null"),
+    (dict(ON, budget="strength", w_min=0.2, null=True), "strength·wmin0.2·null"),
     (dict(phi=0.1), "homophilic·phi0.1"),
     (dict(ON, d=0.3, sigma=0.2, K=3, q=0.8), "homophilic·d0.3·sig0.2·K3·q0.8"),
     (dict(ON, discovery="dense", rewire_until=101), "homophilic·dense·rewire101"),
-    (dict(ON, budget="split", tolerance=0.3, d=0.3, null=True), "split·tol0.3·d0.3·null"),
+    (dict(ON, budget="strength", d=0.3, null=True), "strength·d0.3·null"),
 ])
 def test_variant_label_is_derived_from_the_parameters(params, label):
     assert variant_label(params) == label
 
 
-@pytest.mark.parametrize("absent", [{}, dict(tolerance=None), dict(tolerance=np.nan), dict(floor=0.0, cost=0.0)])
-def test_variant_label_reads_the_new_parameters_with_defaults_when_absent(absent):
-    # before and after the `tolerance`, `floor` and `cost` parameters existed in `anb.io`, an index row without them
-    assert variant_label({**ON, **absent}) == "homophilic"
+def test_variant_label_reads_missing_parameters_as_their_defaults():
+    assert variant_label({**ON, "w_min": np.nan, "rewire_until": None}) == "homophilic"
 
 
 def test_variant_label_reads_a_row_of_the_index(adaptive_dirs):
@@ -102,34 +88,26 @@ def named_runs(folder, **adaptive_params):
 @pytest.fixture
 def pooled(tmp_path):
     folder = tmp_path / "pooled"
-    for params in (dict(), dict(floor=0.2), dict(cost=0.05), dict(tolerance=0.3), dict(tolerance=0.0)):
+    for params in (dict(), dict(w_min=0.2), dict(budget="strength")):
         named_runs(folder, phi=0.05, **params)
     return index_folder(folder)
 
 
-@pytest.mark.parametrize("fields, expected", [
-    (dict(), dict()),
-    (dict(floor=0.2), dict(floor=0.2)),
-    (dict(cost=0.05), dict(cost=0.05)),
-    (dict(tolerance=0.3), dict(tolerance=0.3)),
-    (dict(tolerance=0.0), dict(tolerance=0.0)),
-])
-def test_runs_select_on_tolerance_floor_and_cost_and_the_defaults_select_the_default_runs(pooled, fields, expected):
+@pytest.mark.parametrize("fields", [dict(), dict(w_min=0.2), dict(budget="strength")])
+def test_runs_select_on_the_adaptive_parameters_and_the_defaults_select_the_default_runs(pooled, fields):
     from anb.analysis import runs
 
     found = runs(pooled, Baseline(**sim_folder.ADAPTIVE_ENV, phi=0.05, **fields))
 
-    assert len(found) == 2  # one cell's two seeds, not the pooled ten
-    for name, default in dict(tolerance=None, floor=0.0, cost=0.0).items():
-        want = expected.get(name, default)
-        column = found[name]
-        assert column.isna().all() if want is None else np.isclose(column.astype(float), want).all()
+    assert len(found) == 2  # one cell's two seeds, not the pooled six
+    assert np.isclose(found["w_min"].astype(float), fields.get("w_min", 0.1)).all()
+    assert (found["budget"] == fields.get("budget", "none")).all()
 
 
-def test_the_baseline_suffix_names_tolerance_floor_and_cost():
-    base = Baseline(phi=0.05, tolerance=0.3, floor=0.2, cost=0.05)
+def test_the_baseline_suffix_names_the_non_default_adaptive_parameters():
+    base = Baseline(phi=0.05, budget="strength", w_min=0.2)
 
-    assert base.adaptive_suffix().endswith("_tol0.30_floor0.20_cost0.050")
+    assert base.adaptive_suffix().endswith("_budget_wmin0.200")
 
 
 # The extract and its cache
@@ -211,7 +189,7 @@ def test_extract_cache_is_reused_and_invalidated_after_a_file_changes(adaptive_d
     folder = tmp_path / "runs"
     folder.mkdir()
     for path in sorted(main.glob("*seed[01]_*")):
-        if "ext_strength4" in path.name and "_split" not in path.name:
+        if "ext_strength4" in path.name:
             (folder / path.name).write_bytes(path.read_bytes())
     calls = []
     real = adaptive._extract_run
@@ -438,15 +416,12 @@ def runs_of(variants, seeds=8, s=(2,)):
 
 
 def test_default_comparisons_are_built_from_the_variants_present():
-    labels = ["static", "homophilic", "homophilic·null", "strength", "strength·null", "split·tol0.3",
-              "split·tol0.3·null"]
+    labels = ["static", "homophilic", "homophilic·null", "strength", "strength·null"]
     out = adaptive.default_comparisons(runs_of(labels))
 
     assert set(zip(out.a, out.b)) == {
         ("homophilic", "static"), ("homophilic·null", "static"), ("strength", "static"),
-        ("strength·null", "static"), ("split·tol0.3", "static"), ("split·tol0.3·null", "static"),
-        ("homophilic", "homophilic·null"), ("strength", "strength·null"), ("split·tol0.3", "split·tol0.3·null"),
-        ("split·tol0.3", "strength")}
+        ("strength·null", "static"), ("homophilic", "homophilic·null"), ("strength", "strength·null")}
     assert {"resistant_sh", "cross_share_100", "consensus_100"} <= set(out.column)
     assert {"comparison", "cell", "s", "n_a", "n_b", "cliffs_delta", "p", "p_holm"} <= set(out.columns)
 
@@ -586,11 +561,10 @@ def test_make_all_and_the_cli_pass_hsoc_on_to_the_extracts(adaptive_dirs, tmp_pa
         main([str(main_dir), str(tmp_path / "out"), "--hsoc", "median"])
 
 
-def test_the_cli_reads_the_tolerance_floor_and_cost_base_fields():
+def test_the_cli_reads_the_w_min_base_field():
     from anb.analysis.__main__ import _field
 
-    assert _field("tolerance=0.3") == ("tolerance", 0.3) and _field("tolerance=none") == ("tolerance", None)
-    assert _field("floor=0.2") == ("floor", 0.2) and _field("cost=0.05") == ("cost", 0.05)
+    assert _field("w_min=0.2") == ("w_min", 0.2) and _field("budget=strength") == ("budget", "strength")
 
 
 # Review fixes: variants without the lowest pressure, int counts, the BN cell, names, double counting

@@ -46,9 +46,8 @@ CONFIGS = {
 
 # Decimals each field has in legacy file names. Fields not listed (bools, ints) are compared exactly.
 _DECIMALS = {"link_prob": 2, "beta": 2, "rho": 2, "init_w": 2, "eps": 2, "mu": 3, "lam": 4,
-             "phi": 2, "d": 2, "sigma": 2, "q": 2, "w_min": 3, "tolerance": 2, "floor": 2, "cost": 3}
-ADAPTIVE_FIELDS = ("phi", "d", "sigma", "K", "q", "budget", "null", "w_min", "discovery", "rewire_until",
-                   "tolerance", "floor", "cost")
+             "phi": 2, "d": 2, "sigma": 2, "q": 2, "w_min": 3}
+ADAPTIVE_FIELDS = ("phi", "d", "sigma", "K", "q", "budget", "null", "w_min", "discovery", "rewire_until")
 _TOLERANCE = 1e-9
 
 
@@ -73,7 +72,7 @@ class Baseline:
     N: int = 100
     tau: int = 1
     # The adaptive network (`anb.io.ADAPTIVE_DEFAULTS`). The default `phi = 0` selects static runs; the others
-    # only matter for `phi > 0`. `rewire_until = -1` is no gate, `tolerance = None` no tolerance.
+    # only matter for `phi > 0`. `rewire_until = -1` is no gate.
     phi: float = 0.0
     d: float = 0.5
     sigma: float = 0.1
@@ -84,9 +83,6 @@ class Baseline:
     w_min: float = 0.1
     discovery: str = "sampled"
     rewire_until: int = -1
-    tolerance: float | None = None  # `None` is no tolerance
-    floor: float = 0.0
-    cost: float = 0.0
 
     def config(self, name: str) -> "Baseline":
         """This base with the BN fields of one of the paper's four `CONFIGS`."""
@@ -164,10 +160,6 @@ def runs(index: pd.DataFrame, base: Baseline, *, s=None, detailed: bool | None =
                 continue
             if name == "null":
                 mask &= (index[name].to_numpy(bool) == bool(value))
-                continue
-            if name == "tolerance":  # `None` (no tolerance) is stored as missing
-                column = pd.to_numeric(index[name], errors="coerce").to_numpy(float)
-                mask &= np.isnan(column) if value is None else np.isclose(column, float(value), rtol=0, atol=_TOLERANCE)
                 continue
         mask &= np.isclose(index[name].to_numpy(float), float(value), rtol=0, atol=_TOLERANCE)
     if s is not None:
