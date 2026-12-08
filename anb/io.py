@@ -13,7 +13,7 @@ FILENAME_ONLY_PARAMS = ("lam", "n_events", "M", "N", "tau")
 
 # The `AdaptiveNetwork` parameters (`network_kwargs`) with its defaults, in the order they are appended as columns.
 # A run is adaptive when any of them is in the parameters and `phi` (default 0.05) is not 0; only then are they named.
-ADAPTIVE_DEFAULTS = dict(phi=0.05, d=0.5, sigma=0.1, K=2, q=0.5, budget="none", null=False, w_min=0.01,
+ADAPTIVE_DEFAULTS = dict(phi=0.05, d=0.5, sigma=0.1, K=2, q=0.5, budget="none", null=False, w_min=0.1,
                          discovery="sampled", rewire_until=None, tolerance=None, floor=0.0, cost=0.0)
 
 # Beliefs, agents and memory length of the paper's setup. `legacy_filename` writes `_M`/`_N`/`_tau` only for others.

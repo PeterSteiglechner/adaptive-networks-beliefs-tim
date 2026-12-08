@@ -45,6 +45,7 @@ def test_decaying_link_crossing_w_min_becomes_exactly_zero():
     a[0, 1] = a[1, 0] = 0.012
     a[0, 2] = a[2, 0] = 0.5
     net = make_net(a, phi=0.5, w_min=0.01, d=0.5, sigma=1e-3)
+    net.structural[:] = False  # the hand-built links stand for acquired ties; structural ones are never cut
     net.update(make_state([0.0, 1.5, 1.5]), 0, np.random.default_rng(0))
     assert net.adjacency[0, 1] == net.adjacency[1, 0] == 0.0
     assert net.adjacency[0, 2] == pytest.approx(0.25)
@@ -71,6 +72,7 @@ def test_growing_link_with_target_below_w_min_is_cut():
     sigma = 0.1
     delta = 0.5 + sigma * np.log(1 / 0.005 - 1)  # T(delta) = 0.005
     net = make_net(a, phi=0.5, w_min=0.01, d=0.5, sigma=sigma)
+    net.structural[:] = False  # the hand-built links stand for acquired ties; structural ones are never cut
     net.update(make_state([0.0, delta]), 0, np.random.default_rng(0))
     assert net.adjacency[0, 1] == net.adjacency[1, 0] == 0.0
 
@@ -79,6 +81,7 @@ def test_growing_link_with_target_above_w_min_is_kept_below_w_min():
     a = zeros(2)
     a[0, 1] = a[1, 0] = 0.001
     net = make_net(a, phi=0.01, w_min=0.01, d=0.5, sigma=0.1)  # T = 0.5, A -> 0.001 + 0.01 * 0.499
+    net.structural[:] = False  # the hand-built links stand for acquired ties; structural ones are never cut
     net.update(make_state([0.0, 0.5]), 0, np.random.default_rng(0))
     assert 0.001 < net.adjacency[0, 1] < 0.01
 
@@ -104,6 +107,7 @@ def test_hard_step_with_phi_one_gives_exact_zero_one_links(seed):
     start = rng.random((n, n))
     start = np.triu(start, 1) + np.triu(start, 1).T
     net = make_net(start, phi=1.0, d=0.7, sigma=0.0)
+    net.structural[:] = False  # the hand-built links stand for acquired ties; structural ones are never cut
     net.update(make_state(focal), 0, rng)
     delta = np.abs(focal[:, None] - focal[None, :])
     expected = (delta < 0.7).astype(float)

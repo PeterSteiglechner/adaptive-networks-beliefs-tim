@@ -37,7 +37,7 @@ def test_flags_and_non_default_options_add_their_suffix(changes, tail):
 
 
 def test_default_options_add_no_suffix():
-    p = adaptive(budget="none", null=False, w_min=0.01, discovery="sampled", rewire_until=None)
+    p = adaptive(budget="none", null=False, w_min=0.1, discovery="sampled", rewire_until=None)
     assert legacy_filename(p, False) == STATIC_NAME + "_phi0.05_d0.50_sig0.10_K2_q0.50"
 
 
@@ -213,7 +213,7 @@ def test_a_phi_too_small_to_name_is_rejected_not_named_as_static():
 
 
 def test_w_min_name_round_trips_when_it_rounds_to_the_default():
-    p = adaptive(w_min=0.0104)
+    p = adaptive(w_min=0.1004)
     name = legacy_filename(p, False)
     cell, seed = parse_filename(name)
     assert legacy_filename({**cell, "seed": seed}, False) == name

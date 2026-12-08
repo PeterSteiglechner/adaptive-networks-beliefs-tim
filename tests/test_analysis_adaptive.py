@@ -358,7 +358,7 @@ def test_state_table_has_a_column_per_variant_and_the_paper_statistics(adaptive_
     data = table.data
 
     assert table.name == "adaptive_state" + SUFFIX
-    assert list(data.index) == ["static", "homophilic", "homophilic·rewire100", "strength", "strength·null", "split·tol0.3"]
+    assert list(data.index) == ["static", "homophilic", "homophilic·rewire100", "strength", "strength·null", "strength·wmin0.2"]
     for column in ("cross_share_100", "strength_100", "density_100", "components_100", "assort_100", "extreme_100",
                    "consensus_100", "Hsoc_100", "maxw_all"):
         assert (column, "mean") in data.columns and (column, "sd") in data.columns

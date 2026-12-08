@@ -18,7 +18,7 @@ def make_net(adjacency, **kw):
     kw.setdefault("phi", 1.0)
     kw.setdefault("d", 3.0)
     kw.setdefault("sigma", 0.0)
-    kw.setdefault("w_min", 0.0)
+    kw.setdefault("w_min", 0.01)
     return AdaptiveNetwork(np.array(adjacency, dtype=float), 0.5, discovery="sampled", **kw)
 
 
@@ -108,7 +108,7 @@ def test_each_pair_updates_at_most_once_with_neighbours_and_candidates():
     base = np.ones((n, n)) - np.eye(n)  # complete graph at weight 1; target 0 for far apart agents
     state = make_state(n)
     state.beliefs[:, 0] = np.where(np.arange(n) < n // 2, -1.0, 1.0)  # two camps, delta = 2 across
-    net = make_net(base, phi=0.5, d=0.5, K=5, q=0.5, w_min=0.0)
+    net = make_net(base, phi=0.5, d=0.5, K=5, q=0.5, w_min=0.01)
     net.update(state, 0, np.random.default_rng(1))
     cross = net.adjacency[: n // 2, n // 2 :]
     assert np.allclose(cross, 0.5)  # exactly one halving per cross pair
@@ -122,6 +122,7 @@ def test_decaying_link_below_w_min_is_cut_and_growing_link_is_not():
     state = make_state(4)
     state.beliefs[:, 0] = [0.0, 1.5, 0.0, 0.0]
     net = make_net(a, phi=0.5, d=0.5, K=3, q=0.5, w_min=0.01)
+    net.structural[:] = False  # an acquired tie; structural ones are never cut
     net.update(state, 0, np.random.default_rng(0))
     assert net.adjacency[0, 1] == net.adjacency[1, 0] == 0.0
     grown = []

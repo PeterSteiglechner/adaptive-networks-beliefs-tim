@@ -48,7 +48,7 @@ def test_build_matches_erdos_renyi_draws_and_stores_initial_strength():
 
 def test_defaults_are_the_documented_ones():
     net = AdaptiveNetwork.build(N, np.random.default_rng(0), link_prob=0.3)
-    assert (net.phi, net.d, net.sigma, net.w_min) == (0.05, 0.5, 0.1, 0.01)
+    assert (net.phi, net.d, net.sigma, net.w_min) == (0.05, 0.5, 0.1, 0.1)
     assert (net.discovery, net.K, net.q, net.budget, net.null, net.rewire_until) == ("sampled", 2, 0.5, "none", False, None)
 
 

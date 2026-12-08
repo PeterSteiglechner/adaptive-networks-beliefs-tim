@@ -81,7 +81,7 @@ class Baseline:
     q: float = 0.5
     budget: str = "none"
     null: bool = False
-    w_min: float = 0.01
+    w_min: float = 0.1
     discovery: str = "sampled"
     rewire_until: int = -1
     tolerance: float | None = None  # `None` is no tolerance

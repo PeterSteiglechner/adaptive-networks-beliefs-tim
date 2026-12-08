@@ -222,10 +222,10 @@ def test_the_minority_comparisons_use_the_default_pairs_per_measure_cell_pressur
 
     assert {"comparison", "a", "b", "measure", "cell", "s", "t", "n_a", "n_b", "mean_a", "mean_b", "cliffs_delta", "p",
             "p_holm"} <= set(tests.columns)
-    assert set(tests.comparison) <= {"strength vs static", "strength·null vs static", "split·tol0.3 vs static",
+    assert set(tests.comparison) <= {"strength vs static", "strength·null vs static", "strength·wmin0.2 vs static",
                                      "homophilic vs static", "homophilic vs homophilic·null", "strength vs strength·null",
-                                     "split·tol0.3 vs strength"}
-    assert {"strength·null vs static", "split·tol0.3 vs static"} <= set(tests.comparison)  # these have minority runs
+                                     "strength·wmin0.2 vs strength"}
+    assert {"strength·null vs static"} <= set(tests.comparison)  # this one has minority runs
     assert set(tests.measure) <= set(adaptive.MINORITY_MEASURES) and set(tests.t) == {150, 200}
     assert (tests.p_holm >= tests.p - 1e-12).all() and tests.n_a.ge(3).all() and tests.n_b.ge(3).all()
 

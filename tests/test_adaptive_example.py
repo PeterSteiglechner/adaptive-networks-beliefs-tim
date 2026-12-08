@@ -198,7 +198,7 @@ def test_f7_a_static_run_keeps_its_network_over_time(adaptive_dirs):
 
 def test_f7_skips_with_a_warning_when_the_run_asked_for_is_missing(adaptive_dirs):
     main, baseline = adaptive_dirs
-    for kwargs in (dict(variant="split·tol0.3"), dict(seed=9), dict(s=16)):
+    for kwargs in (dict(variant="strength·wmin0.2"), dict(seed=9), dict(s=16)):
         result, warned = captured(adaptive.adaptive_example_layouts, main, baseline=baseline, base=BASE, **kwargs)
         assert result is None and len(warned) == 1 and "adaptiveExampleLayouts" in str(warned[0].message)
 

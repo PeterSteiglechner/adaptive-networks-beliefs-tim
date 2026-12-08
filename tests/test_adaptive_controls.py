@@ -59,11 +59,13 @@ def test_budget_allows_weights_above_one_and_keeps_symmetry_and_zero_diagonal():
         assert (snap >= 0).all()
 
 
-def test_budget_none_lets_an_agent_lose_all_its_links():
-    # sampled discovery: only a few pairs grow per step, so decayed links stay at 0 and an agent can be stranded
+def test_budget_none_keeps_every_initial_tie_at_w_min_so_no_agent_with_links_is_stranded():
+    # structural ties are never cut: even when every tie decays, each agent keeps at least w_min on its initial links
     result = run(1, phi=0.8, d=0.05, sigma=0.02, w_min=0.2, discovery="sampled", K=0, budget="none")
     assert result.snapshots.max() <= 1.0
-    assert (result.snapshots[-1].sum(axis=1) == 0).any()
+    first, last = result.snapshots[0], result.snapshots[-1]
+    assert ((first > 0) <= (last >= 0.2)).all()  # every initial link is still there, at least w_min
+    assert (last.sum(axis=1)[first.sum(axis=1) > 0] >= 0.2).all()
 
 
 def test_budget_scaling_comes_after_the_rewiring_pass():
@@ -116,7 +118,7 @@ def test_null_matches_target_distribution_and_decouples_from_actual_distance():
     for seed in range(reps):
         out = {}
         for null in (False, True):
-            net = AdaptiveNetwork(np.zeros((n, n)), 0.5, phi=1.0, d=0.5, sigma=0.2, w_min=0.0, discovery="dense", null=null)
+            net = AdaptiveNetwork(np.zeros((n, n)), 0.5, phi=1.0, d=0.5, sigma=0.2, w_min=0.01, discovery="dense", null=null)
             net.update(make_state(base), 0, np.random.default_rng(seed))
             out[null] = net.adjacency[iu]
         corrs.append(np.corrcoef(out[True], actual_delta)[0, 1])
@@ -131,10 +133,11 @@ def test_null_matches_target_distribution_and_decouples_from_actual_distance():
 
 
 def test_budget_skips_an_agent_whose_strength_dropped_to_zero():
-    # Path 0-1-2; agent 2 is far from 1, so its only link decays below w_min and its strength hits 0 although s0 = 1.
+    # Agent 2's only link (to 1) is acquired and far apart, so it decays to 0 and its strength hits 0 although s0 = 1.
     # Without the skip, sqrt(s0 / 0) = inf and inf * 0 would turn rows into NaN.
-    a = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+    a = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
     net = AdaptiveNetwork(a, 0.5, phi=1.0, d=0.5, sigma=0.0, w_min=0.01, discovery="sampled", K=0, budget="strength")
+    net.adjacency[1, 2] = net.adjacency[2, 1] = 1.0
     net.s0 = np.array([1.0, 1.0, 1.0])  # the surviving dyad 0-1 can hold s0 = 1 each
     net.update(make_state([0.0, 0.0, 3.0]), 0, np.random.default_rng(0))
     assert not np.isnan(net.adjacency).any()
