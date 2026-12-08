@@ -54,10 +54,10 @@ def _default_pairs(labels) -> list[tuple[str, str]]:
 def default_comparisons(runs: pd.DataFrame, *, columns=None, by=("cell", "s"), min_runs: int = 5) -> pd.DataFrame:
     """`compare` for the standard pairs of the variants in `runs`: the tests of the first sweep, from what is present.
 
-    The pairs: each adaptive variant against `static`, each rule against its matched `·null`. `columns` maps the tested columns to the lowest pressure they are tested at (default
-    `TESTED`: the response shares of the unflagged runs at s ≥ 1, the cross-camp share, consensus and extremity at
-    t = 100 for all s). Holm's correction runs within each pair and column. Columns: `comparison`, `a`, `b`, `column`,
-    then `compare`'s.
+    The pairs: each adaptive variant against `static`, each rule against its matched `·null`. `columns` maps the tested
+    columns to the lowest pressure they are tested at (default `TESTED`: the response shares of the unflagged runs at
+    s ≥ 1, the cross-camp share, consensus and extremity at t = 100 for all s). Holm's correction runs within each pair
+    and column. Columns: `comparison`, `a`, `b`, `column`, then `compare`'s.
     """
     columns = TESTED if columns is None else columns
     parts = []
@@ -162,10 +162,11 @@ def _archetypes(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.
 def archetype_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFrame:
     """The tests behind F2: `compare` of the per-run means of `data` (`adaptive_archetypes(...).data`) between variants.
 
-    The pairs are `default_comparisons`': each variant against `static`, each rule against its matched `·null`. For each pair and measure the runs of one response type are compared (Mann–Whitney,
-    Cliff's δ), with Holm's correction over the response types (and cells) of that pair and measure. A response type
-    with fewer than `min_runs` runs in either variant is left out. Columns: `comparison`, `a`, `b`, `measure`, `cell`,
-    `resp`, then `compare`'s (`n_a`, `n_b`, `mean_a`, `mean_b`, `cliffs_delta`, `p`, `p_holm`).
+    The pairs are `default_comparisons`': each variant against `static`, each rule against its matched `·null`. For each
+    pair and measure the runs of one response type are compared (Mann–Whitney, Cliff's δ), with Holm's correction over
+    the response types (and cells) of that pair and measure. A response type with fewer than `min_runs` runs in either
+    variant is left out. Columns: `comparison`, `a`, `b`, `measure`, `cell`, `resp`, then `compare`'s (`n_a`, `n_b`,
+    `mean_a`, `mean_b`, `cliffs_delta`, `p`, `p_holm`).
     """
     parts = []
     for a_label, b_label in _default_pairs(set(data.variant)):
@@ -424,10 +425,11 @@ def _minorities(runs: pd.DataFrame, agents: pd.DataFrame, base: Baseline) -> pd.
 def minority_comparisons(data: pd.DataFrame, *, min_runs: int = 5) -> pd.DataFrame:
     """The tests behind F6: `compare` of the per-run minority values of `data` (`adaptive_minorities(...).data`) between variants.
 
-    The pairs are `default_comparisons`': each variant against `static`, each rule against its matched `·null`. For each pair and measure, per (cell, pressure, time): Mann–Whitney on one number
-    per run (runs without a minority agent have none), Cliff's δ, Holm's correction over the cells, pressures and times
-    of that pair and measure. Groups with fewer than `min_runs` runs on a side are left out. Columns: `comparison`, `a`,
-    `b`, `measure`, `cell`, `s`, `t`, then `compare`'s.
+    The pairs are `default_comparisons`': each variant against `static`, each rule against its matched `·null`. For each
+    pair and measure, per (cell, pressure, time): Mann–Whitney on one number per run (runs without a minority agent have
+    none), Cliff's δ, Holm's correction over the cells, pressures and times of that pair and measure. Groups with fewer
+    than `min_runs` runs on a side are left out. Columns: `comparison`, `a`, `b`, `measure`, `cell`, `s`, `t`, then
+    `compare`'s.
     """
     out = _pair_tests(data, _default_pairs(set(data.variant)), ("cell", "s", "t"), "measure", min_runs)
     if out is None:

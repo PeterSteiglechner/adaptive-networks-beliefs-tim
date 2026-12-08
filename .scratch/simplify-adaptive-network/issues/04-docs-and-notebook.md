@@ -1,6 +1,6 @@
 # 04: Docs and notebook describe the v4 model
 
-**Labels:** ready-for-agent
+**Labels:** done
 
 **What to build:** A reader configures a sweep and explains the tie rule from correct docs. `docu/adaptive-network.md`
 describes only the simplified rule: the parameter table, the order within a step (belief sweep, rewiring with

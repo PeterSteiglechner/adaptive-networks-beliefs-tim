@@ -1,6 +1,6 @@
 # 03: Filenames and CSV columns describe only the remaining parameters
 
-**Labels:** ready-for-agent
+**Labels:** done
 
 **What to build:** A run of the simplified model writes a short filename and a CSV that describe only the
 parameters that still exist, and `anb.analysis` can index a new sweep folder from those names.
@@ -26,3 +26,8 @@ backward compatibility for old adaptive filenames or columns.
       follow.
 - [x] The adaptive filename and lossless-filename tests are updated. Tests of removed tokens are deleted.
 - [x] `pytest` and `NUMBA_DISABLE_JIT=1 pytest` pass.
+
+**Implementation note (deviation, accepted in review):** the "rounded to 3 places" rule was not taken literally.
+`_wmin` is written when `w_min` differs from 0.1 by more than `NAME_TOLERANCE` (1e-9), at 3 decimals or more if 3
+would change it (up to 8). Under the literal rule `w_min = 0.1004` would get no token and then fail the lossless
+check. Now it is named `_wmin0.1004` and round-trips, the same way every other non-default `w_min` is named.

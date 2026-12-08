@@ -1,7 +1,7 @@
 # Simplify the adaptive network: drop tolerance, split budget and cost; merge floor and `w_min` into one threshold
 
-**Labels:** ready-for-agent
-**Status:** open
+**Labels:** done
+**Status:** done
 **Blocked by:** none
 
 Background: the v3 rules (tolerance, split budget, structural floor, link cost) are described in

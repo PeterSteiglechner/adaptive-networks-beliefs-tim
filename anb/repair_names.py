@@ -8,9 +8,9 @@ the parameters in the file's first data row and compared with the actual name. D
     python -m anb.repair_names <folder> --rename     # do them
 
 What the CSV carries: the nine legacy parameters (`link_prob` … `seed`) and, for an adaptive run, the adaptive-network
-parameters (`phi` … `rewire_until`); the number of beliefs `M` is the count of belief columns in the header. `lam`, `n_events`,
-`N` and `tau` are not in the CSV (legacy writes them only into the name), so they are kept from the name. Only the
-fields stored in the file can be corrected; everything else in the name is kept as it is.
+parameters (`phi` … `rewire_until`); the number of beliefs `M` is the count of belief columns in the header. `lam`,
+`n_events`, `N` and `tau` are not in the CSV (legacy writes them only into the name), so they are kept from the name.
+Only the fields stored in the file can be corrected; everything else in the name is kept as it is.
 """
 
 import argparse

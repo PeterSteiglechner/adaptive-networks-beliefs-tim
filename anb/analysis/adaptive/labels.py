@@ -29,8 +29,7 @@ def variant_label(params) -> str:
     phi = params.get("phi", 0.0)
     if _missing(phi) or phi == 0:
         return STATIC
-    names = ("phi", "d", "sigma", "K", "q", "budget", "null", "w_min", "discovery", "rewire_until")
-    value = {name: _parameter(params, name) for name in names}
+    value = {name: _parameter(params, name) for name in ADAPTIVE_DEFAULTS}
     tokens = ["strength" if value["budget"] == "strength" else "homophilic"]
 
     def add(name, token, default):

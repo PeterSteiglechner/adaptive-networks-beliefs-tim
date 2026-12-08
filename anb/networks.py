@@ -128,7 +128,7 @@ def _sinkhorn_scale(adjacency, target, mask, iterations=20, tol=1e-3):
     """Symmetric Sinkhorn scaling of the links in `mask`, in place: A <- D A D on those entries, D = diag(sqrt(r / s)),
     until their row sums `s` are near `target` `r`. Links outside `mask` are left as they are.
 
-    Rows with `target <= 0` (no budget to hold; scaling them to 0 would keep them isolated for good) or without
+    Rows with `target <= 0` (an agent that started without links, so there is no strength to hold) or without
     masked weight (`s = 0`) are skipped (factor 1). No weight cap, so A stays symmetric with a zero
     diagonal and weights may exceed 1. Stops early once every scalable row is within `tol` (relative). If the budget is
     still more than 1% off after `iterations` steps (unreachable on the current support), it emits a RuntimeWarning.

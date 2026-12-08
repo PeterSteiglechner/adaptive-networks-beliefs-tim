@@ -1,6 +1,6 @@
 # 01: Merged `w_min` tie rule in `AdaptiveNetwork`
 
-**Labels:** ready-for-agent
+**Labels:** done
 
 **What to build:** `AdaptiveNetwork` runs the simplified rule from the spec. Tolerance (the freeze of dissenting
 ties), the `"split"` budget, the link cost and the separate structural floor are gone from the constructor and the

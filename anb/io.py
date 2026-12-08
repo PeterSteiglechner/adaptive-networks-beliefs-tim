@@ -76,10 +76,11 @@ def _rho_text(v) -> str:
 def adaptive_suffix(params: dict) -> str:
     """The name suffix of the adaptive-network parameters in `params`, `""` when there are none or `phi` is 0.
 
-    `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` for `budget="strength"`, `_null` for `null=True`,
-    and `_wmin{.3f}`, `_dense`, `_rewire{int}` only for a non-default `w_min` (one that differs from 0.1 by more than `NAME_TOLERANCE`),
-    `discovery` or `rewire_until`. `w_min` is written at 3 decimals, or at more if 3 would change it (up to 8; beyond that
-    `ValueError`). `0 < phi < 0.005` has no distinct name and raises `ValueError`. Missing parameters take the `AdaptiveNetwork` defaults.
+    `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` for `budget="strength"`, `_null` for `null=True`, and
+    `_wmin{.3f}`, `_dense`, `_rewire{int}` only for a non-default `w_min` (one that differs from 0.1 by more than
+    `NAME_TOLERANCE`), `discovery` or `rewire_until`. `w_min` is written at 3 decimals, or at more if 3 would change it
+    (up to 8; beyond that `ValueError`). `0 < phi < 0.005` has no distinct name and raises `ValueError`. Missing
+    parameters take the `AdaptiveNetwork` defaults.
     """
     if not any(k in params for k in ADAPTIVE_DEFAULTS):
         return ""
@@ -120,12 +121,11 @@ def legacy_filename(params: dict, detail: bool) -> str:
     An adaptive network's parameters (`ADAPTIVE_DEFAULTS`) add `adaptive_suffix` after `_lambda…` (before
     `_detailed`); with `phi = 0` they add nothing, so the name is the static run's.
 
-    Raises `ValueError` for parameters legacy can't name: a missing key (any network but Erdős–Rényi), an
-    extra one (`learning_until` ≠ 101, a `fixed` mask, other network kwargs) or a per-agent value. Also for a name
-    `parse_filename` would not read back as the same parameters (a negative `mu`,
-    `rewire_until` < 0, an `ext_strength` or `seed` that prints in exponent form, a `w_min` that needs more than 8 decimals ...): the
-    name is parsed and must give back every numeric parameter to within `NAME_TOLERANCE` (rho = 1/3 as 0.33 aside) and
-    the same name again.
+    Raises `ValueError` for parameters legacy can't name: a missing key (any network but Erdős–Rényi), an extra one
+    (`learning_until` ≠ 101, a `fixed` mask, other network kwargs) or a per-agent value. Also for a name
+    `parse_filename` would not read back as the same parameters (a negative `mu`, `rewire_until` < 0, an `ext_strength`
+    or `seed` that prints in exponent form, a `w_min` that needs more than 8 decimals ...): the name is parsed and must
+    give back every numeric parameter to within `NAME_TOLERANCE` (rho = 1/3 as 0.33 aside) and the same name again.
     """
     name = _legacy_filename(params, detail)
     _check_round_trip(name, params, detail)

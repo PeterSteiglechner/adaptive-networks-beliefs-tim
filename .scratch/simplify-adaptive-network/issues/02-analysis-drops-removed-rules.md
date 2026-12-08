@@ -1,6 +1,6 @@
 # 02: Analysis drops the removed rules
 
-**Labels:** ready-for-agent
+**Labels:** done
 
 **What to build:** `anb.analysis` and `anb.analysis.adaptive` stop knowing about tolerance, floor, cost and the
 `split` budget. A user selects adaptive runs without those fields. Figure legends name only `static`, `homophilic`
