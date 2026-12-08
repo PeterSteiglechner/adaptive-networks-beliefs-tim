@@ -78,8 +78,8 @@ def adaptive_suffix(params: dict) -> str:
 
     `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` for `budget="strength"`, `_null` for `null=True`,
     and `_wmin{.3f}`, `_dense`, `_rewire{int}` only for a non-default `w_min` (one that differs from 0.1 by more than `NAME_TOLERANCE`),
-    `discovery` or `rewire_until`. `0 < phi < 0.005` has no distinct name and raises `ValueError`, as does any
-    `w_min` the name's precision would change. Missing parameters take the `AdaptiveNetwork` defaults.
+    `discovery` or `rewire_until`. `w_min` is written at 3 decimals, or at more if 3 would change it (up to 8; beyond that
+    `ValueError`). `0 < phi < 0.005` has no distinct name and raises `ValueError`. Missing parameters take the `AdaptiveNetwork` defaults.
     """
     if not any(k in params for k in ADAPTIVE_DEFAULTS):
         return ""
@@ -123,7 +123,7 @@ def legacy_filename(params: dict, detail: bool) -> str:
     Raises `ValueError` for parameters legacy can't name: a missing key (any network but Erdős–Rényi), an
     extra one (`learning_until` ≠ 101, a `fixed` mask, other network kwargs) or a per-agent value. Also for a name
     `parse_filename` would not read back as the same parameters (a negative `mu`,
-    `rewire_until` < 0, an `ext_strength` or `seed` that prints in exponent form, a `w_min` with more than 3 decimals ...): the
+    `rewire_until` < 0, an `ext_strength` or `seed` that prints in exponent form, a `w_min` that needs more than 8 decimals ...): the
     name is parsed and must give back every numeric parameter to within `NAME_TOLERANCE` (rho = 1/3 as 0.33 aside) and
     the same name again.
     """

@@ -6,6 +6,13 @@ The analysis now lives in `anb.analysis.adaptive` (§6). The alternatives of §4
 `docu/img/adaptive-analysis/`. These PNGs are frozen snapshots from the (deleted) prototype analysis scripts; the package
 regenerates the same content under other names (§6: F2 is `adaptive_responses`, F3 is `adaptive_pull`).
 
+**v4 note (2026-12-08).** The tolerance, the split budget, the link cost and the separate structural floor were
+**tested and removed in v4 to reduce parameters**. `AdaptiveNetwork` now has one threshold `w_min` (default 0.1,
+0 < `w_min` ≤ 1) that protects the initial ties like the floor and cuts acquired ties like the old cut-off. This file
+keeps the history of the removed rules (the prototype tables, A2–A4) as a record of why they were dropped. The tables
+were produced with `w_min` = 0.01 and a separate floor of 0.2 (A3), so they **cannot be reproduced with the v4 code**,
+and the parameters named in them (`tolerance`, `cost`, `floor`, `budget="split"`) no longer exist.
+
 ## TL;DR
 
 1. **Every adaptive variant sorts the population into two perfectly segregated camps before the pressure starts.**
@@ -158,6 +165,8 @@ Each alternative below names the `AdaptiveNetwork` parameters that implement it 
 naming of the runs: [adaptive-network.md](adaptive-network.md) §5). The table comes from a throwaway prototype
 that has since been deleted; the package reproduces it (next subsection).
 
+*Historical: the rows with a tolerance, split budget or floor describe removed rules (v4 note at the top).*
+
 The prototype ran 50 seeds on the base cell, with the same seeds and the same initial conditions as the stored
 runs. Resistance shares are among misaligned agents. Tests are Mann–Whitney against the stored budget runs
 (seeds 0–49).
@@ -231,7 +240,9 @@ stepped in lockstep.
 
 ### A2. Tolerance with a split attention budget (your idea, made to work)
 
-Package: `tolerance=θ` with `budget="split"` (`tolerance` alone, with `budget="none"` or `"strength"`, is the
+**Tested, removed in v4 to reduce parameters.** What follows is the record of the idea and its prototype result.
+
+Was: `tolerance=θ` with `budget="split"` (`tolerance` alone, with `budget="none"` or `"strength"`, is the
 ordinary tolerance rule, the "Sinkhorn budget" row of the table). The two-sided band and heterogeneous θ are not
 implemented.
 
@@ -261,14 +272,13 @@ Extensions:
   tolerance to compliance and resistance at the individual level.
 
 Open points: θ is checked on the turn of the first agent of a pair, against both shares. In the package the shares
-are taken once at the start of the pass and not updated during an agent's own turn (a deliberate choice, see
-[adaptive-network.md](adaptive-network.md) §2.3a and `_rewire`). The two-compartment budget is not exact when a tie
-changes class during the pass: the package classifies dissent after the pass from `seen` (`_dissent_mask` in
-`AdaptiveNetwork.update`), so the row sums can miss the target (see the warning note above).
+are taken once at the start of the pass and not updated during an agent's own turn (a deliberate choice in v3; the dissent
+rules were removed in v4, so `_rewire` and `_dissent_mask` no longer exist). The two-compartment budget was not exact
+when a tie changed class during the pass: v3 classified dissent after the pass from `seen`, so the row sums can miss the target (see the warning note above).
 
 ### A3. Structural floor (two-layer network)
 
-Package: `floor=f` (with `budget="strength"` for the row of the table).
+**Merged into `w_min` in v4**: the initial ties never fall below `w_min` (default 0.1). The text below is the original floor idea (separate `floor=f`, 0.2 in the prototype, with `w_min` = 0.01).
 
 The initial ER ties are "structural" (family, work) and never fall below a floor (0.2 in the prototype). The ties
 an agent acquires follow the current rule. It is simple, adds one parameter, and keeps a mild cross-camp
@@ -276,8 +286,8 @@ pull (0.07). It is weaker than A2 at the same complexity, but easy to explain an
 
 ### A4. Link costs instead of free growth
 
-Package: `cost=c`, the drift towards $T(\delta) - c$, together with `w_min` (any float, `-inf` switches the cut-off
-off). The degree-cap (slots) form is not implemented.
+**Tested, removed in v4 to reduce parameters.** Was: `cost=c`, the drift towards $T(\delta) - c$, together with a `w_min`
+that could be any float (`-inf` switched the cut-off off). The degree-cap (slots) form was never implemented.
 
 Replace the unlimited growth of `budget="none"` with a maintenance cost: every link drifts towards
 $T(\delta) - c$, or there is a degree cap ("slots", in the style of Holme & Newman 2006: a dissimilar tie is
@@ -330,14 +340,13 @@ On the base cell plus μ ∈ {0.01, 0.1}, s ∈ {0, 2, 4, 8}, 100 seeds:
 
 | Factor | Levels |
 |---|---|
-| network rule | budget (current), tolerance + split budget θ ∈ {0.1, 0.2, 0.3, 0.5}, floor 0.2 + budget |
+| network rule | budget (current), tolerance + split budget θ ∈ {0.1, 0.2, 0.3, 0.5}, floor 0.2 + budget (v3 plan; in v4 replaced by `w_min` ∈ {0.05, 0.1, 0.2} × budget ∈ {none, strength} × null, see [adaptive-network.md](adaptive-network.md) §3) |
 | null | per-step null **with budget** for each rule family |
 | φ | 0.01, 0.05 |
 | `rewire_until` | None, 101 |
 
-Drop `budget="none"` from the main analysis (keep it as a documented densification extreme). A2 is implemented in
-`anb/networks.py` (`budget="split"` + `tolerance=θ`, tests in §6 of the design doc); the prototype numbers above
-should still be confirmed on more cells.
+Drop `budget="none"` from the main analysis (keep it as a documented densification extreme). A2 was implemented in
+`anb/networks.py` for v3 and removed again in v4 (see the note at the top).
 
 ## 6. Reproduce
 
@@ -514,7 +523,7 @@ and over the run's minority agents (every pressure above 0): `strength_change` =
 whose focal sign differs from that at t = 100 (`converted`; a belief of exactly 0 has no camp and never counts). A run
 with no minority agent has NaN values (and `n_minority` = 0), so it drops out of means and tests. The t = 150 state again
 comes from the snapshot at 150 and the window-mean beliefs of 141–150. `minority_comparisons` tests the default pairs
-(variant against `static`, rule against its `·null`, `split` against `strength`) per measure, cell, pressure and time,
+(variant against `static`, rule against its `·null`) per measure, cell, pressure and time,
 Holm over the cells, pressures and times of a pair and measure; a pair is only tested where both variants have at least
 5 runs with a minority, so a variant whose network leaves no minority at t = 100 (e.g. a strongly sorted one) has no test.
 
@@ -556,7 +565,7 @@ The response type is the paper's, fixed per agent: window means of t = 91–100,
 before < 0 and during ≥ 0 and after ≥ 0 is compliant, − + − resilient, − − − resistant, − − + latecompliant, all others
 `aligned`; a mean of exactly 0 counts as positive). **The run** is chosen among the detailed runs of the base cell by
 `variant`, `s` and `seed`; the default is deterministic: the first adaptive variant in the variants' order (`homophilic`,
-`strength`, `split`, a null after its rule; `static` only when nothing else exists), at its highest pressure, its lowest
+`strength`, a null after its rule; `static` only when nothing else exists), at its highest pressure, its lowest
 seed. A static run's network is its adaptive partner's (`static_adjacency`). Which run is typical is a judgement; pick
 `variant` / `seed` for the illustration the thesis needs. Layouts depend on the networkx version; the figure should not hinge
 on exact coordinates.

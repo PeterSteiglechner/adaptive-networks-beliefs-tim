@@ -11,19 +11,19 @@ new output.
 **Blocked by:** 02 (Analysis drops the removed rules), 03 (Filenames and CSV columns describe only the remaining
 parameters)
 
-**Status:** open
+**Status:** done
 
-- [ ] `docu/adaptive-network.md` has no tolerance, split, cost or separate floor. It states `w_min`'s two jobs, its
+- [x] `docu/adaptive-network.md` has no tolerance, split, cost or separate floor. It states `w_min`'s two jobs, its
       range 0 < `w_min` ≤ 1 and its default 0.1, and that a scaled structural tie may sit below `w_min` under
       `"strength"`.
-- [ ] `docu/adaptive-network-analysis.md` keeps the prototype tables and A2/A4 with the note "tested, removed in v4
+- [x] `docu/adaptive-network-analysis.md` keeps the prototype tables and A2/A4 with the note "tested, removed in v4
       to reduce parameters". The note says the tables were produced with `w_min` = 0.01 and a separate floor of 0.2,
       and can't be reproduced with the v4 code.
-- [ ] `docu/parameter-cheatsheet.md`, `docu/running-simulations.md` and `docu/analysis-package.md` drop the removed
+- [x] `docu/parameter-cheatsheet.md`, `docu/running-simulations.md` and `docu/analysis-package.md` drop the removed
       parameters and state the new `w_min` default and range. The `analysis-package.md` reference stubs still match
       the code.
-- [ ] Any other doc that names the removed parameters (e.g. `spec-anb-package.md`, `validation.md`) is updated.
+- [x] Any other doc that names the removed parameters (e.g. `spec-anb-package.md`, `validation.md`) is updated.
       `validation.md` says to delete `validation_out/runs/` before the next statistical validation.
-- [ ] `notebooks/analysis.ipynb` no longer refers to tolerance, split or cost.
-- [ ] `tests/test_analysis_docs.py` and `tests/test_notebook.py` pass. `pytest` and `NUMBA_DISABLE_JIT=1 pytest`
+- [x] `notebooks/analysis.ipynb` no longer refers to tolerance, split or cost.
+- [x] `tests/test_analysis_docs.py` and `tests/test_notebook.py` pass. `pytest` and `NUMBA_DISABLE_JIT=1 pytest`
       pass.

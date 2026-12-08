@@ -168,6 +168,16 @@ extension point of this project.
 Belief 0 is the focal one. The BN has $M(M-1)/2$ edges. In legacy, both are module constants, and they are
 **not** in the filename (see [running-simulations.md](running-simulations.md#sensitivity-runs)).
 
+### Adaptive social network (`anb` only, `AdaptiveNetwork`)
+
+Full table and rules: [adaptive-network.md](adaptive-network.md) §2–3. φ = 0 is the static model.
+
+**`w_min`: the one tie threshold** (default 0.1, range 0 < `w_min` ≤ 1, a single number). Initial (structural) ties never
+fall below it and are never cut. Acquired ties that end below it are cut if they decreased or their target is below
+it. Under `budget="strength"` the scaling follows the clamp, so a scaled structural tie can sit below `w_min`.
+The other parameters: `phi` 0.05, `d` 0.5, `sigma` 0.1, `K` 2, `q` 0.5, `discovery` `"sampled"`, `budget`
+`"none"` or `"strength"`, `null` False, `rewire_until` None.
+
 ## Protocol (not model) parameters
 
 These set *when* things happen and what is measured. None of them is in an equation.

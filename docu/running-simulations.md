@@ -121,12 +121,13 @@ suffix goes right after `seed{seed}` and before `.csv`.
 
 `anb`'s `AdaptiveNetwork` runs get a suffix after all the others (after `_lambda…`, before `_detailed`):
 `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}`, then `_budget` (`budget="strength"`) and `_null` (`null=True`), and
-`_wmin{.3f}`, `_dense`, `_rewire{int}` only when `w_min`, `discovery`, `rewire_until` differ from their defaults.
+`_wmin{.3f}`, `_dense`, `_rewire{int}` only when `w_min`, `discovery`, `rewire_until` differ from their defaults
+(`w_min` defaults to 0.1 and must satisfy 0 < `w_min` ≤ 1; names with the removed `_split`, `_tol`, `_floor`, `_cost` tokens are not parsed).
 With φ = 0 or a static network the name is the baseline's, and so is the output: no adaptive columns and no `.npz`. The frozen `analyse_*.py` scripts never ask for these
 files; `anb.analysis` indexes them (`docu/analysis-package.md`). For φ > 0 `ModelSpec.params()` fills in the `AdaptiveNetwork`
 defaults (φ = 0.05, …), so an `AdaptiveNetwork` built without kwargs is named and columned as adaptive. With φ = 0 it
 adds none, and the run writes no `.npz`. `w_min` is
-compared rounded to 3 places, and `0 < φ < 0.005` raises `ValueError` (it would be named `_phi0.00`, a static run).
+compared with 0.1 to within 1e-9 (any other value gets a `_wmin` token, at extra decimals if 3 would change it), and `0 < φ < 0.005` raises `ValueError` (it would be named `_phi0.00`, a static run).
 `rewire_until=None` is written as `-1` in the `rewire_until` column.
 
 ## With the `anb` package
@@ -149,7 +150,7 @@ paths = testbed.save_ensemble(range(100), "simOut", n_jobs=-2)   # n_jobs=-2: al
 
 **File names are lossless.** `anb.io.legacy_filename` writes each formatted field (`link_prob`, `init_w`, `beta`,
 `rho`, `eps` at two decimals, `mu` at three, `_M`/`_N`/`_tau` at two, `_lambda` at four, and the adaptive suffix's
-`phi`, `d`, `sig`, `q` at two, `w_min` at three, `tolerance`, `floor` at two, `cost` at three) at that legacy
+`phi`, `d`, `sig`, `q` at two, `w_min` at three) at that legacy
 precision when it is exact to 1e-9. Otherwise it uses the fewest extra decimals that are exact, up to 8, so
 mu = 0.0005 is `mu0.0005` and not `mu0.001`. A value with no exact name within 8 decimals raises `ValueError`
 before the run starts. Every value the paper and the legacy scripts use keeps its legacy name byte for byte.
@@ -208,7 +209,7 @@ named files are not reported. Reported are `mismatch` (with the expected name), 
 name, e.g. `notes.csv`) and `unreadable` (empty or no parameter columns, e.g. a CSV still being written).
 
 - **What it reads from the CSV.** The nine legacy parameters (`link_prob`, `init_w`, `beta`, `rho`, `eps`, `mu`,
-  `fixedBNat100`, `ext_strength`, `seed`), the adaptive-network parameters when the run has them (`phi` … `cost`),
+  `fixedBNat100`, `ext_strength`, `seed`), the adaptive-network parameters when the run has them (`phi` … `rewire_until`),
   and `M` (the number of belief columns). `lam`, `n_events`, `N` and `tau` are not in the CSV (legacy writes them only
   into the name), so they are taken from the name and **not verified**. Everything else in the name is kept: the tool
   only corrects the fields the file can vouch for.

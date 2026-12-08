@@ -16,7 +16,7 @@ pytest -m slow -s tests/test_benchmark.py                # ~3 min
 
 The validation writes `report.md` and four tables (`pooled_responses.csv`, `conditional_responses.csv`,
 `lean.csv`, `metrics.csv`) to `../validation_out/` (git-ignored). It caches one summary row per run in
-`../validation_out/runs/`. A rerun only adds missing cells, so **delete that folder after changing the model**.
+`../validation_out/runs/`. A rerun only adds missing cells, so **delete that folder after changing the model**. That includes the v4 simplification of the adaptive network (one `w_min` threshold, default 0.1): delete `validation_out/runs/` before the next statistical validation.
 Older versions cached in `simOut_old_model/validation/`. That folder is no longer used and can be deleted. The
 runs are made in `tests/validation.py`, but the paper configs, the `anb` testbed of a cell, the summaries, tests
 and tables come from `anb.comparison`, the same code as the [folder comparison](#comparing-two-output-folders), so

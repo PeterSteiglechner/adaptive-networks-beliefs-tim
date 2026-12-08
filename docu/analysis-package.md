@@ -78,7 +78,7 @@ The package writes the `_M{M:.2f}`, `_N{N:.2f}` and `_tau{tau:.2f}` suffixes onl
 Adaptive-network runs (φ > 0) add `_phi{.2f}_d{.2f}_sig{.2f}_K{int}_q{.2f}` after all the other suffixes (after
 `_lambda…`, before `_detailed`), then `_budget` for `budget="strength"` and `_null` for `null=True`. `w_min`,
 `discovery` and `rewire_until` add `_wmin{.3f}`, `_dense` and `_rewire{int}` only when they differ from their
-defaults (0.1, `"sampled"`, none). With
+defaults (0.1, `"sampled"`, none; `w_min` must satisfy 0 < `w_min` ≤ 1). With
 φ = 0, or a static network, no suffix is written. `Baseline` has the same
 fields (`phi=0.0` by default, which selects the static runs), so a base selects only the runs that have its values, never a pooled cell, so `runs(index, Baseline(phi=0.05, budget="strength"))`
 finds one adaptive cell, and every existing figure takes its `base` to compare per φ without new code. For a
