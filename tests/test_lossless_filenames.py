@@ -78,11 +78,8 @@ def test_every_name_round_trips(changes, detail):
 
 
 @pytest.mark.parametrize("changes, tail", [
-    (dict(w_min=0.0004), "_wmin0.0004"), (dict(w_min=-0.0004), "_wmin-0.0004"), (dict(w_min=-0.12345), "_wmin-0.12345"),
+    (dict(w_min=0.0004), "_wmin0.0004"), (dict(w_min=0.12345), "_wmin0.12345"),
     (dict(w_min=0.02), "_wmin0.020"), (dict(w_min=0.0104), "_wmin0.0104"),
-    (dict(tolerance=0.123), "_tol0.123"), (dict(tolerance=0.3), "_tol0.30"),
-    (dict(floor=0.123), "_floor0.123"), (dict(floor=0.05), "_floor0.05"),
-    (dict(cost=0.0123), "_cost0.0123"), (dict(cost=0.1), "_cost0.100"),
     (dict(d=0.125), "_d0.125_sig0.10"), (dict(sigma=0.075), "_sig0.075_K2"), (dict(q=0.625), "_q0.625"),
     (dict(phi=0.055), "_phi0.055_d"),
 ])
@@ -96,8 +93,7 @@ def test_adaptive_suffix_fields_use_the_same_lossless_rule(changes, tail):
     assert legacy_filename({**cell, "seed": seed}, False) == n
 
 
-@pytest.mark.parametrize("changes", [dict(w_min=0.1234567855), dict(tolerance=0.1234567855),
-                                     dict(floor=0.1234567855), dict(cost=0.1234567855), dict(w_min=float("inf"))])
+@pytest.mark.parametrize("changes", [dict(w_min=0.1234567855), dict(w_min=float("inf"))])
 def test_adaptive_values_without_an_exact_name_raise(changes):
     with pytest.raises(ValueError, match=next(iter(changes))):
         legacy_filename({**BASE, **ADAPT, **changes}, False)
@@ -152,9 +148,8 @@ _BASE = dict(link_prob=0.1, init_w=0.2, beta=3.0, rho=1 / 3, eps=1.0, mu=0.0, fi
 
 
 @pytest.mark.parametrize("change", [
-    dict(mu=-0.5), dict(ext_strength=1e-5), dict(phi=0.05, rewire_until=-1), dict(phi=0.05, floor=-0.2),
-    dict(phi=0.05, floor=1e-12), dict(phi=0.05, cost=-0.05), dict(phi=0.05, tolerance=-0.1),
-    dict(phi=0.05, w_min=1e-12, floor=0.2, tolerance=0.3, budget="other"),
+    dict(mu=-0.5), dict(ext_strength=1e-5), dict(phi=0.05, rewire_until=-1), dict(phi=0.05, w_min=-0.2),
+    dict(phi=0.05, w_min=float("inf")), dict(phi=0.05, budget="other"),
 ], ids=lambda c: ",".join(f"{k}={v}" for k, v in c.items()))
 def test_legacy_filename_refuses_a_name_that_does_not_read_back(change):
     with pytest.raises(ValueError):
@@ -164,8 +159,8 @@ def test_legacy_filename_refuses_a_name_that_does_not_read_back(change):
 def test_legacy_filename_says_which_value_is_the_problem():
     with pytest.raises(ValueError, match="mu"):
         legacy_filename({**_BASE, "mu": -0.5}, False)
-    with pytest.raises(ValueError, match="floor"):
-        legacy_filename({**_BASE, "phi": 0.05, "floor": 1e-12}, False)
+    with pytest.raises(ValueError, match="w_min"):
+        legacy_filename({**_BASE, "phi": 0.05, "w_min": 0.1234567855}, False)
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])

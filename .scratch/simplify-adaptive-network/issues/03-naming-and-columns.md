@@ -13,16 +13,16 @@ backward compatibility for old adaptive filenames or columns.
 
 **Blocked by:** 01 (Merged `w_min` tie rule in `AdaptiveNetwork`), 02 (Analysis drops the removed rules)
 
-**Status:** open
+**Status:** done
 
-- [ ] `ADAPTIVE_DEFAULTS` has no `tolerance`, `floor` or `cost`. `w_min` is 0.1.
-- [ ] A `Testbed` run's saved CSV has no `tolerance`, `floor` or `cost` columns.
-- [ ] `legacy_filename` writes no `_tol`/`_floor`/`_cost`/`_split` tokens, and no `_wmin` token at 0.1. It writes a
+- [x] `ADAPTIVE_DEFAULTS` has no `tolerance`, `floor` or `cost`. `w_min` is 0.1.
+- [x] A `Testbed` run's saved CSV has no `tolerance`, `floor` or `cost` columns.
+- [x] `legacy_filename` writes no `_tol`/`_floor`/`_cost`/`_split` tokens, and no `_wmin` token at 0.1. It writes a
       `_wmin` token at other values and raises for a `w_min` that does not round-trip.
-- [ ] The `parse_filename` regex loses the `_split`, `_tol`, `_floor` and `_cost` groups and the negative/`-inf`
+- [x] The `parse_filename` regex loses the `_split`, `_tol`, `_floor` and `_cost` groups and the negative/`-inf`
       `w_min` alternatives. Every remaining parameter round-trips.
-- [ ] A name containing `_split`, `_tol`, `_floor` or `_cost` is not parsed as an adaptive run.
-- [ ] The repair tool drops `tolerance`, `floor` and `cost` from its float list and its special cases. Its tests
+- [x] A name containing `_split`, `_tol`, `_floor` or `_cost` is not parsed as an adaptive run.
+- [x] The repair tool drops `tolerance`, `floor` and `cost` from its float list and its special cases. Its tests
       follow.
-- [ ] The adaptive filename and lossless-filename tests are updated. Tests of removed tokens are deleted.
-- [ ] `pytest` and `NUMBA_DISABLE_JIT=1 pytest` pass.
+- [x] The adaptive filename and lossless-filename tests are updated. Tests of removed tokens are deleted.
+- [x] `pytest` and `NUMBA_DISABLE_JIT=1 pytest` pass.

@@ -34,6 +34,13 @@ def folder(tmp_path):
     return tmp_path, path
 
 
+def test_the_saved_csv_has_no_columns_of_the_removed_rules(folder):
+    _, path = folder
+    header = path.read_text().splitlines()[0].split(",")
+    assert {"phi", "w_min", "rewire_until"} <= set(header)
+    assert not {"tolerance", "floor", "cost"} & set(header)
+
+
 def test_a_correctly_named_folder_reports_nothing(folder):
     tmp, _ = folder
     make_testbed(0.001).save_ensemble([1], tmp)

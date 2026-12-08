@@ -69,7 +69,7 @@ def test_a_mismatched_pairing_raises_and_names_the_run(dirs, tmp_path):
     swapped = tmp_path / "swapped"  # a folder whose "seed 0" adaptive run really holds seed 1's network
     swapped.mkdir()
     for path in main.glob("*ext_strength0_seed[01]_*phi0.05*"):
-        if not any(tag in path.name for tag in ("_budget", "_null", "_split")):
+        if not any(tag in path.name for tag in ("_budget", "_null")):
             shutil.copy(path, swapped / path.name)
     shutil.copy(next(swapped.glob("*seed1_*.npz")), next(swapped.glob("*seed0_*.npz")))
     with pytest.raises(NetworkMismatch, match=row["path"].name):

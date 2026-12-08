@@ -8,7 +8,7 @@ the parameters in the file's first data row and compared with the actual name. D
     python -m anb.repair_names <folder> --rename     # do them
 
 What the CSV carries: the nine legacy parameters (`link_prob` … `seed`) and, for an adaptive run, the adaptive-network
-parameters (`phi` … `cost`); the number of beliefs `M` is the count of belief columns in the header. `lam`, `n_events`,
+parameters (`phi` … `rewire_until`); the number of beliefs `M` is the count of belief columns in the header. `lam`, `n_events`,
 `N` and `tau` are not in the CSV (legacy writes them only into the name), so they are kept from the name. Only the
 fields stored in the file can be corrected; everything else in the name is kept as it is.
 """
@@ -23,7 +23,7 @@ import numpy as np
 
 from anb.io import ADAPTIVE_DEFAULTS, LEGACY_PARAM_COLUMNS, is_detailed, legacy_filename, parse_filename
 
-_FLOATS = ("link_prob", "init_w", "beta", "rho", "eps", "mu", "phi", "d", "sigma", "q", "w_min", "floor", "cost")
+_FLOATS = ("link_prob", "init_w", "beta", "rho", "eps", "mu", "phi", "d", "sigma", "q", "w_min")
 _BOOLS = ("fixedBNat100", "null")
 
 
@@ -53,8 +53,6 @@ def _convert(key: str, text: str):
         return int(v) if v.is_integer() else v
     if key == "K":
         return int(float(text))
-    if key == "tolerance":
-        return None if text == "" or text == "nan" else float(text)
     if key == "rewire_until":
         return None if float(text) < 0 else int(float(text))
     return text  # budget, discovery
